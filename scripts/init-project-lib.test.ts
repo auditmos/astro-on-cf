@@ -116,6 +116,7 @@ describe("symbolFor", () => {
 	it("maps success states to a checkmark", () => {
 		expect(symbolFor("renamed")).toBe("✓");
 		expect(symbolFor("copied")).toBe("✓");
+		expect(symbolFor("merged")).toBe("✓");
 	});
 
 	it("maps skipped to a neutral dot", () => {
@@ -125,6 +126,7 @@ describe("symbolFor", () => {
 	it("maps everything else to a failure mark", () => {
 		expect(symbolFor("missing")).toBe("✗");
 		expect(symbolFor("no-template")).toBe("✗");
+		expect(symbolFor("unrecognised")).toBe("✗");
 	});
 });
 
@@ -275,5 +277,66 @@ ${after}`,
 			content: '{\n\t"entry": ["src/db/errors.ts", "a.ts", "src/db/index.ts"]\n}\n',
 			result: "merged",
 		});
+	});
+
+	it.each([
+		["empty text", ""],
+		["an empty object", "{}\n"],
+		["no entry key", '{\n\t"project": ["src/**/*.ts"]\n}\n'],
+		["a string entry", '{\n\t"entry": "src/index.ts"\n}\n'],
+		["an entry only inside workspaces", '{\n\t"workspaces": { ".": { "entry": ["a.ts"] } }\n}\n'],
+		["entry only as a value", '{\n\t"ignore": ["entry"],\n\t"x": "entry"\n}\n'],
+		["entry only in a comment", '// "entry": ["a.ts"]\n{\n\t"x": 1\n}\n'],
+		["entry only inside a string", '{\n\t"x": "\\"entry\\": [\\"a.ts\\"]"\n}\n'],
+		["a comment inside the array", '{\n\t"entry": [\n\t\t"a.ts", // why\n\t\t"b.ts"\n\t]\n}\n'],
+		["a non-string item", '{\n\t"entry": ["a.ts", 1]\n}\n'],
+		["a trailing comma", '{\n\t"entry": ["a.ts",]\n}\n'],
+		["an unterminated array", '{\n\t"entry": ["a.ts"'],
+	])("returns text with %s unchanged as unrecognised", (_, content) => {
+		expect(addKnipEntries(content, DB_KNIP_ENTRIES)).toEqual({ content, result: "unrecognised" });
+	});
+
+	it.each([
+		[
+			"an empty array",
+			'{\n\t"entry": []\n}\n',
+			'{\n\t"entry": ["src/db/index.ts", "src/db/errors.ts"]\n}\n',
+		],
+		[
+			"the last key, after nested objects",
+			'{\n\t"workspaces": { ".": { "entry": ["w.ts"] } },\n\t"entry": ["a.ts"]\n}\n',
+			'{\n\t"workspaces": { ".": { "entry": ["w.ts"] } },\n\t"entry": ["a.ts", "src/db/index.ts", "src/db/errors.ts"]\n}\n',
+		],
+		[
+			"a multi-line array that fits on one line",
+			'{\n\t"entry": [\n\t\t"a.ts"\n\t],\n\t"x": 1\n}\n',
+			'{\n\t"entry": ["a.ts", "src/db/index.ts", "src/db/errors.ts"],\n\t"x": 1\n}\n',
+		],
+		[
+			"comments around the key",
+			'{\n\t// entry points\n\t"entry" /* a */ : /* b */ ["a.ts"]\n}\n',
+			'{\n\t// entry points\n\t"entry" /* a */ : /* b */ ["a.ts", "src/db/index.ts", "src/db/errors.ts"]\n}\n',
+		],
+	])("edits the entry array in %s", (_, content, expected) => {
+		expect(addKnipEntries(content, DB_KNIP_ENTRIES)).toEqual({
+			content: expected,
+			result: "merged",
+		});
+	});
+
+	// `\t"entry": ["<n x's>", "src/db/index.ts", "src/db/errors.ts"],` spans n + 55 columns,
+	// a tab counting 2: biome keeps it on one line up to its lineWidth of 100.
+	const atWidth = (n: number) => `{\n\t"entry": ["${"x".repeat(n)}"],\n\t"x": 1\n}\n`;
+
+	it("keeps the array on one line when the line is exactly 100 columns", () => {
+		expect(addKnipEntries(atWidth(45), DB_KNIP_ENTRIES).content).toBe(
+			`{\n\t"entry": ["${"x".repeat(45)}", "src/db/index.ts", "src/db/errors.ts"],\n\t"x": 1\n}\n`,
+		);
+	});
+
+	it("puts one item per line when the line would be 101 columns", () => {
+		expect(addKnipEntries(atWidth(46), DB_KNIP_ENTRIES).content).toBe(
+			`{\n\t"entry": [\n\t\t"${"x".repeat(46)}",\n\t\t"src/db/index.ts",\n\t\t"src/db/errors.ts"\n\t],\n\t"x": 1\n}\n`,
+		);
 	});
 });

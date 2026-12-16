@@ -119,8 +119,8 @@ export function missingWranglerEnvs(
 /**
  * UX symbol for a step result. Consistent across the script output.
  */
-export function symbolFor(result: RenameResult | FanoutResult): string {
-	if (result === "renamed" || result === "copied") return "✓";
+export function symbolFor(result: RenameResult | FanoutResult | KnipEntriesResult): string {
+	if (result === "renamed" || result === "copied" || result === "merged") return "✓";
 	if (result === "skipped") return "·";
 	return "✗";
 }
