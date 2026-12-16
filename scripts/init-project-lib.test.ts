@@ -14,10 +14,14 @@
  *     `main()` and mocking fs.
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import ts from "typescript";
 import * as coreErrors from "@/core/errors";
 import {
+	addKnipEntries,
 	DB_ERRORS_TS,
+	DB_KNIP_ENTRIES,
 	DB_SETUP_TS,
 	DB_SOURCE_FILES,
 	isValidProjectName,
@@ -221,5 +225,40 @@ describe("DB_SOURCE_FILES", () => {
 		const index = DB_SOURCE_FILES.find(([file]) => file === "src/db/index.ts");
 
 		expect(index?.[1]).toBe('export { type DbConfig, getDb, initDatabase } from "./setup";\n');
+	});
+});
+
+describe("DB_KNIP_ENTRIES", () => {
+	it("names files init-project --with-db writes", () => {
+		const written = DB_SOURCE_FILES.map(([file]) => file);
+
+		expect(DB_KNIP_ENTRIES).toEqual(["src/db/index.ts", "src/db/errors.ts"]);
+		for (const entry of DB_KNIP_ENTRIES) expect(written).toContain(entry);
+	});
+});
+
+describe("addKnipEntries", () => {
+	const knipJsonc = readFileSync(resolve(import.meta.dirname, "../knip.jsonc"), "utf8");
+	const entryStart = knipJsonc.indexOf('\t"entry"');
+	const entryLine = knipJsonc.slice(entryStart, knipJsonc.indexOf("\n", entryStart) + 1);
+	const [before = "", after = ""] = knipJsonc.split(entryLine);
+
+	it("appends the entries to this repository's knip.jsonc and changes no other line", () => {
+		expect(entryLine).toBe(
+			'\t"entry": ["src/pages/**/*.{astro,ts}", "scripts/*.ts", "taze.config.ts"],\n',
+		);
+		expect(after).toContain("// Consumed through CSS");
+
+		expect(addKnipEntries(knipJsonc, DB_KNIP_ENTRIES)).toEqual({
+			content: `${before}\t"entry": [
+		"src/pages/**/*.{astro,ts}",
+		"scripts/*.ts",
+		"taze.config.ts",
+		"src/db/index.ts",
+		"src/db/errors.ts"
+	],
+${after}`,
+			result: "merged",
+		});
 	});
 });

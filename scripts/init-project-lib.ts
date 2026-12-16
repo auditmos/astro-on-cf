@@ -7,7 +7,12 @@
  * in init-project.ts.
  */
 
-import type { FanoutResult, RenameResult, RenameTarget } from "./init-project-types";
+import type {
+	FanoutResult,
+	KnipEntriesResult,
+	RenameResult,
+	RenameTarget,
+} from "./init-project-types";
 
 /** The template's own name, carried by every file listed in RENAME_TARGETS. */
 export const ORIGINAL_WORKER_NAME = "astro-on-cf";
@@ -49,6 +54,10 @@ function endOfString(content: string, openQuote: number): number {
 	return index;
 }
 
+function isCommentStart(content: string, index: number): boolean {
+	return content[index] === "/" && (content[index + 1] === "/" || content[index + 1] === "*");
+}
+
 /** Index just past the comment starting at `start`, for either comment style. */
 function endOfComment(content: string, start: number): number {
 	if (content[start + 1] === "/") {
@@ -73,7 +82,7 @@ export function stripJsonc(content: string): string {
 			continue;
 		}
 
-		if (char === "/" && (content[index + 1] === "/" || content[index + 1] === "*")) {
+		if (isCommentStart(content, index)) {
 			index = endOfComment(content, index);
 			continue;
 		}
@@ -173,3 +182,121 @@ export {};
 	],
 	["src/db/index.ts", `export { type DbConfig, getDb, initDatabase } from "./setup";\n`],
 ];
+
+/**
+ * knip entry points for the files `--with-db` writes. Nothing imports `src/db/`
+ * until the project uses it, so without them knip reports the data layer and its
+ * dependencies as unused. Entries, not ignores: knip still reports any other file
+ * under `src/db/` that nothing imports.
+ */
+export const DB_KNIP_ENTRIES = ["src/db/index.ts", "src/db/errors.ts"] as const;
+
+/** biome.json's `lineWidth`, and the columns biome counts per tab (its default `indentWidth`). */
+const LINE_WIDTH = 100;
+const TAB_COLUMNS = 2;
+
+/** Index of the value of the root object's `key`, or -1 when the root object has no such key. */
+function rootValueOf(content: string, key: string): number {
+	const quoted = JSON.stringify(key);
+	let depth = 0;
+	let index = 0;
+	while (index < content.length) {
+		const char = content[index] as string;
+		if (char === '"') {
+			const end = endOfString(content, index);
+			const colon = skipTrivia(content, end);
+			if (depth === 1 && content[colon] === ":" && content.slice(index, end) === quoted) {
+				return skipTrivia(content, colon + 1);
+			}
+			index = end;
+			continue;
+		}
+		if (isCommentStart(content, index)) {
+			index = endOfComment(content, index);
+			continue;
+		}
+		if (char === "{" || char === "[") depth += 1;
+		if (char === "}" || char === "]") depth -= 1;
+		index += 1;
+	}
+	return -1;
+}
+
+/** Index of the first character at or after `from` that is neither whitespace nor a comment. */
+function skipTrivia(content: string, from: number): number {
+	let index = from;
+	while (index < content.length) {
+		if (isCommentStart(content, index)) index = endOfComment(content, index);
+		else if (/\s/.test(content[index] as string)) index += 1;
+		else break;
+	}
+	return index;
+}
+
+function skipSpace(content: string, from: number): number {
+	let index = from;
+	while (index < content.length && /\s/.test(content[index] as string)) index += 1;
+	return index;
+}
+
+/**
+ * The string literals, as written, of the array opening at `open`, and the index
+ * just past it. Undefined for anything else in it (a comment, a non-string, a
+ * trailing comma): rewriting such an array would lose or misread it.
+ */
+function stringItems(content: string, open: number): { items: string[]; end: number } | undefined {
+	const items: string[] = [];
+	let index = skipSpace(content, open + 1);
+	if (content[index] === "]") return { items, end: index + 1 };
+	while (content[index] === '"') {
+		const end = endOfString(content, index);
+		items.push(content.slice(index, end));
+		index = skipSpace(content, end);
+		if (content[index] === "]") return { items, end: index + 1 };
+		if (content[index] !== ",") return undefined;
+		index = skipSpace(content, index + 1);
+	}
+	return undefined;
+}
+
+function columns(text: string): number {
+	return text.length + (TAB_COLUMNS - 1) * (text.split("\t").length - 1);
+}
+
+/** The array as biome formats it: on one line when that line fits, else one item per line. */
+function renderArray(items: readonly string[], linePrefix: string, lineSuffix: string): string {
+	const flat = `[${items.join(", ")}]`;
+	if (columns(`${linePrefix}${flat}${lineSuffix.trimEnd()}`) <= LINE_WIDTH) return flat;
+	const indent = /^\s*/.exec(linePrefix)?.[0] ?? "";
+	return `[\n${items.map((item) => `${indent}\t${item}`).join(",\n")}\n${indent}]`;
+}
+
+/**
+ * Append `entries` missing from the root `"entry": [ … ]` array of a knip.jsonc,
+ * editing its text so every other line, comments included, stays as it is.
+ * Text without such an array of strings comes back unchanged as "unrecognised".
+ */
+export function addKnipEntries(
+	content: string,
+	entries: readonly string[],
+): { content: string; result: KnipEntriesResult } {
+	const open = rootValueOf(content, "entry");
+	const array = content[open] === "[" ? stringItems(content, open) : undefined;
+	if (!array) return { content, result: "unrecognised" };
+
+	const missing = entries
+		.map((entry) => JSON.stringify(entry))
+		.filter((entry) => !array.items.includes(entry));
+	if (missing.length === 0) return { content, result: "skipped" };
+
+	const lineEnd = content.indexOf("\n", array.end);
+	const rendered = renderArray(
+		[...array.items, ...missing],
+		content.slice(content.lastIndexOf("\n", open) + 1, open),
+		content.slice(array.end, lineEnd === -1 ? content.length : lineEnd),
+	);
+	return {
+		content: `${content.slice(0, open)}${rendered}${content.slice(array.end)}`,
+		result: "merged",
+	};
+}
