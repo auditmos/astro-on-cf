@@ -1,3 +1,10 @@
+## [1.7.2](https://github.com/auditmos/astro-on-cf/compare/v1.7.1...v1.7.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **init-project:** encode Neon credentials in generated initDatabase ([074eb3f](https://github.com/auditmos/astro-on-cf/commit/074eb3ffbdb0e3c959f65e869ae7c42089eec630))
+
 ## [1.7.1](https://github.com/auditmos/astro-on-cf/compare/v1.7.0...v1.7.1) (2026-11-24)
 
 
