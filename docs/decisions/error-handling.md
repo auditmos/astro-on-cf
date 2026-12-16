@@ -37,7 +37,11 @@
    `DATABASE_PASSWORD` and `DATABASE_HOST` of 8 or more characters become
    `[redacted]` in `error.message` and `error.stack`. The answer is 500
    `{ error: "Internal server error", code: "INTERNAL", requestId }`. An
-   `AppError` is rendered and not logged, whatever its status.
+   `AppError` is rendered and not logged, whatever its status, as long as
+   `Response` accepts that status with a body (200–599 except 204, 205, 304)
+   and the body serialises. One it refuses is wrong code: the logged generic
+   500. The renderer never throws, whatever was thrown, so every `/api` error
+   is JSON with `X-Request-Id` and the security headers.
 7. **Request id.** A caller's `X-Request-Id` is kept when it is 1–255 characters
    of `[A-Za-z0-9_=-]`; otherwise Cloudflare's `cf-ray`, else
    `crypto.randomUUID()`. It is echoed as `X-Request-Id` on every `/api`

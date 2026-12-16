@@ -78,7 +78,7 @@ src/
 ├── api-errors/                  # The one /api error renderer: X-Request-Id, JSON errors
 ├── seo/                         # Sitemap, robots and link-preview tags
 ├── middleware.ts                # Renders through api-errors, then applies the security-header baseline
-├── security-headers/            # That baseline — the only place a header is named
+├── security-headers/            # That baseline — the only place a security header is named
 ├── layouts/
 │   └── Layout.astro             # Shared HTML shell
 ├── styles/

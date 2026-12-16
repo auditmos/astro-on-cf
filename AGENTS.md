@@ -30,7 +30,7 @@ Astro (SSR) on Cloudflare Workers, with Tailwind v4 and an optional Drizzle + Ne
 - `src/pages/sitemap.xml.ts`, `src/pages/robots.txt.ts` — routes, not static files: nothing is prerendered here for a build-time sitemap to enumerate
 - `src/seo/` — the module beneath them, and the source of every link-preview tag the layout emits
 - `src/middleware.ts` — the one middleware: renders through `src/api-errors/`, then applies the header baseline. No policy of its own
-- `src/security-headers/` — that baseline. Changing a header is an edit here and nowhere else
+- `src/security-headers/` — that baseline. Changing a security header is an edit here and nowhere else (`X-Request-Id` is `src/api-errors/`'s)
 - `src/layouts/` — shared layouts wrapping page slots
 - `src/styles/globals.css` — Tailwind v4 entry, with source detection scoped to `src/`
 - `src/env.d.ts` — declares `App.Locals` typed against Cloudflare `Env`

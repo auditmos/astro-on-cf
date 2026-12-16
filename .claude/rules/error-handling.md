@@ -31,6 +31,7 @@ Domain modules return `Result<T>` for every failure a caller should expect, and 
 | Thrown | Status | Body | Logged |
 |---|---|---|---|
 | `AppError` | its `status` | `{ error, code, field?, requestId }` | no |
+| `AppError` whose status cannot carry a body (outside 200–599, or 204, 205, 304) or whose body will not serialise: wrong code | 500 | the generic body below | as below |
 | anything else (`InvariantError`, a Drizzle error, a non-`Error`) | 500 | `{ error: "Internal server error", code: "INTERNAL", requestId }` | once, `console.error(JSON.stringify({ message: "unhandled_error", requestId, method, route, error }))`, `DATABASE_*` values redacted |
 
 - Every `/api` response carries `X-Request-Id`, equal to the body's `requestId`
