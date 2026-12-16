@@ -10,8 +10,9 @@
  *   - Vitest globals are enabled in vitest.config.ts, so no imports
  *     for `describe` / `it` / `expect`.
  *   - Pure functions only. Side-effect orchestration is tested via
- *     integration tests (none yet) — never by reaching into a script's
- *     `main()` and mocking fs.
+ *     integration tests (`init-project.test.ts` runs init-project.ts in a
+ *     scratch copy) — never by reaching into a script's `main()` and
+ *     mocking fs.
  */
 
 import { readFileSync } from "node:fs";
