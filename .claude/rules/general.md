@@ -1,5 +1,7 @@
 # Universal TypeScript Rules
 
+Biome and `tsc` already enforce: no explicit `any` (`noExplicitAny`), no `@ts-ignore` (`noTsIgnore`), guarded index access (`noUncheckedIndexedAccess`), no `throw new Error(...)` in `src/` outside tests (`no-raw-throw` plugin), no `.then()` chains anywhere (`no-then-chains` plugin). Fix the cause; never silence them.
+
 ## Type Safety
 
 - Use `unknown` and narrow with type guards; biome rejects `any`

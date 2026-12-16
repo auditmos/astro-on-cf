@@ -149,3 +149,22 @@ describe("plugin configuration", () => {
 		expect(config.linter.rules.suspicious.noTsIgnore).toBe("error");
 	});
 });
+
+describe(".claude/rules/general.md", () => {
+	const opening = readFileSync(join(ROOT, ".claude/rules/general.md"), "utf8").split("\n")[2] ?? "";
+
+	it.each([
+		"(`noExplicitAny`)",
+		"(`noTsIgnore`)",
+		"(`noUncheckedIndexedAccess`)",
+		"in `src/` outside tests (`no-raw-throw` plugin)",
+		"anywhere (`no-then-chains` plugin)",
+	])("opens by naming %s", (ban) => {
+		expect(opening).toMatch(/^Biome and `tsc` already enforce:/);
+		expect(opening).toContain(ban);
+	});
+
+	it("names no ban this template does not ship", () => {
+		expect(opening).not.toContain("no-middleware-json-response");
+	});
+});
