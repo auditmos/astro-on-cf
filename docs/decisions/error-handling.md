@@ -34,8 +34,11 @@
 6. **Unexpected errors** are logged once as
    `console.error(JSON.stringify({ message: "unhandled_error", requestId, method, route, error: { name, message, stack } }))`,
    with `route` the matched route pattern. Values of `DATABASE_USERNAME`,
-   `DATABASE_PASSWORD` and `DATABASE_HOST` of 8 or more characters become
-   `[redacted]` in `error.message` and `error.stack`. The answer is 500
+   `DATABASE_PASSWORD` and `DATABASE_HOST` of 8 or more characters (counted as
+   written) become `[redacted]` in `error.name`, `error.message` and
+   `error.stack`, both as written and as `encodeURIComponent` encodes them, the
+   form the generated `initDatabase()` puts into the connection URL. A value
+   `encodeURIComponent` rejects is redacted as written. The answer is 500
    `{ error: "Internal server error", code: "INTERNAL", requestId }`. An
    `AppError` is rendered and not logged, whatever its status, as long as
    `Response` accepts that status with a body (200–599 except 204, 205, 304)
@@ -120,9 +123,11 @@ scaffold writes redacted, and never answered.
 - **A caller chooses its own `requestId`.** A well-formed `X-Request-Id` is
   trusted, so ids can collide in logs. It is a correlation aid, not an audit
   identifier.
-- **Redaction is literal.** Only the three `DATABASE_*` values, as written, at
-  8 or more characters. A URL-encoded form of a value, or any other secret, is
-  logged as it is.
+- **Redaction knows two forms.** Only the three `DATABASE_*` values of 8 or
+  more characters, as written and as `encodeURIComponent` encodes them: the two
+  the template produces. Any other encoding (lower-case `%2f`, base64, JSON
+  escaping), a shorter value in either form, and any other secret are logged as
+  they are.
 - **Astro's own 404 and origin-check answers stay outside the contract** (see
   "Out of scope").
 
