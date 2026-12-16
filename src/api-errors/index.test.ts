@@ -1,0 +1,284 @@
+/**
+ * Boundary test for the API error renderer (issue #34, contract points 1, 6, 7).
+ *
+ * `withApiErrors` is called the way `src/middleware.ts` calls it, with a plain
+ * context, a stub `next` and a plain `env`. `console.error` is the boundary
+ * spied on: the log record is part of the contract.
+ */
+
+import { AppError, InvariantError } from "@/core/errors";
+import { withApiErrors } from "./index";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const CF_RAY = "8f1e2d3c4b5a6978-WAW";
+const GENERIC_500 = { error: "Internal server error", code: "INTERNAL" };
+
+function context(path: string, headers: Record<string, string> = {}, method = "GET") {
+	const url = new URL(`http://localhost${path}`);
+	return {
+		url,
+		request: new Request(url, { method, headers }),
+		routePattern: "/api/users/[id]",
+	};
+}
+
+const throwing = (value: unknown) => () => Promise.reject(value);
+const ok = () => Promise.resolve(Response.json({ ok: true }));
+
+let consoleError: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+	consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+	consoleError.mockRestore();
+});
+
+/** The one record logged, parsed, after asserting it was one string in one call. */
+function loggedRecord(): Record<string, unknown> & { error: Record<string, unknown> } {
+	expect(consoleError).toHaveBeenCalledTimes(1);
+	const args = consoleError.mock.calls[0] ?? [];
+	expect(args).toHaveLength(1);
+	expect(typeof args[0]).toBe("string");
+	return JSON.parse(String(args[0]));
+}
+
+async function render(next: () => Promise<Response>, env: object = {}, path = "/api/users/42") {
+	const response = await withApiErrors(context(path), next, env);
+	const requestId = response.headers.get("X-Request-Id");
+	expect(requestId).toEqual(expect.any(String));
+	return { response, requestId, body: await response.json() };
+}
+
+describe("withApiErrors", () => {
+	describe("an AppError", () => {
+		it("renders message, code, field and requestId with its status, unlogged", async () => {
+			const { response, requestId, body } = await render(
+				throwing(new AppError("Email taken", "CONFLICT", 409, "email")),
+			);
+
+			expect(response.status).toBe(409);
+			expect(response.headers.get("content-type")).toContain("application/json");
+			expect(body).toStrictEqual({
+				error: "Email taken",
+				code: "CONFLICT",
+				field: "email",
+				requestId,
+			});
+			expect(consoleError).not.toHaveBeenCalled();
+		});
+
+		it("omits the field key when the error names no field", async () => {
+			const { response, requestId, body } = await render(
+				throwing(new AppError("Not found", "NOT_FOUND", 404)),
+			);
+
+			expect(response.status).toBe(404);
+			expect(body).toStrictEqual({ error: "Not found", code: "NOT_FOUND", requestId });
+			expect(body).not.toHaveProperty("field");
+			expect(consoleError).not.toHaveBeenCalled();
+		});
+	});
+
+	describe("anything else", () => {
+		it("answers the generic 500 and logs one record with the route pattern", async () => {
+			const error = new Error(
+				"Failed query: select * from users where email = $1\nparams: ada@example.com",
+			);
+			const { response, requestId, body } = await render(throwing(error));
+
+			expect(response.status).toBe(500);
+			expect(body).toStrictEqual({ ...GENERIC_500, requestId });
+			const text = JSON.stringify(body);
+			expect(text).not.toContain("Failed query");
+			expect(text).not.toContain("ada@example.com");
+
+			expect(loggedRecord()).toStrictEqual({
+				message: "unhandled_error",
+				requestId,
+				method: "GET",
+				route: "/api/users/[id]",
+				error: { name: "Error", message: error.message, stack: error.stack },
+			});
+			expect(loggedRecord().error.message).toContain("ada@example.com");
+		});
+
+		it("logs the request's method", async () => {
+			await withApiErrors(context("/api/users/42", {}, "PATCH"), throwing(new Error("x")), {});
+
+			expect(loggedRecord().method).toBe("PATCH");
+		});
+
+		it("treats an InvariantError as unexpected", async () => {
+			const { response, requestId, body } = await render(
+				throwing(new InvariantError("Database not initialized — call initDatabase() first.")),
+			);
+
+			expect(response.status).toBe(500);
+			expect(body).toStrictEqual({ ...GENERIC_500, requestId });
+			expect(loggedRecord().error).toMatchObject({
+				name: "InvariantError",
+				message: "Database not initialized — call initDatabase() first.",
+			});
+		});
+
+		it("logs a thrown non-Error as NonError", async () => {
+			const { response, requestId, body } = await render(throwing("boom"));
+
+			expect(response.status).toBe(500);
+			expect(body).toStrictEqual({ ...GENERIC_500, requestId });
+			expect(loggedRecord().error).toStrictEqual({ name: "NonError", message: "boom" });
+		});
+	});
+
+	describe("redaction", () => {
+		it.each([
+			["DATABASE_PASSWORD", "s3cret-passw0rd"],
+			["DATABASE_USERNAME", "neondb_owner"],
+			["DATABASE_HOST", "ep-cool-name.eu-central-1.aws.neon.tech"],
+		])("replaces every occurrence of %s in the logged message and stack", async (name, secret) => {
+			const { response, requestId, body } = await render(
+				throwing(new Error(`auth failed for ${secret} (${secret})`)),
+				{ [name]: secret },
+			);
+
+			expect(response.status).toBe(500);
+			expect(body).toStrictEqual({ ...GENERIC_500, requestId });
+			const { error } = loggedRecord();
+			expect(error.message).toBe("auth failed for [redacted] ([redacted])");
+			expect(error.stack).toContain("[redacted]");
+			expect(error.stack).not.toContain(secret);
+		});
+
+		it("redacts a value of exactly 8 characters", async () => {
+			await render(throwing(new Error("auth failed for short123")), {
+				DATABASE_PASSWORD: "short123",
+			});
+
+			expect(loggedRecord().error.message).toBe("auth failed for [redacted]");
+		});
+
+		it("leaves a value of 7 characters alone", async () => {
+			const { response, requestId, body } = await render(
+				throwing(new Error("auth failed for short12")),
+				{ DATABASE_PASSWORD: "short12" },
+			);
+
+			expect(response.status).toBe(500);
+			expect(body).toStrictEqual({ ...GENERIC_500, requestId });
+			expect(loggedRecord().error.message).toContain("short12");
+		});
+
+		it("ignores a value that is not a string, and env names it does not cover", async () => {
+			await render(throwing(new Error("auth failed for 12345678 and other-secret-value")), {
+				DATABASE_PASSWORD: 12345678,
+				API_TOKEN: "other-secret-value",
+			});
+
+			expect(loggedRecord().error.message).toBe("auth failed for 12345678 and other-secret-value");
+		});
+
+		it("redacts a value with characters that are special in a pattern", async () => {
+			await render(throwing(new Error("auth failed for pa$$.w*rd(1)")), {
+				DATABASE_PASSWORD: "pa$$.w*rd(1)",
+			});
+
+			expect(loggedRecord().error.message).toBe("auth failed for [redacted]");
+		});
+	});
+
+	describe("a success", () => {
+		it("passes the response through with an X-Request-Id, unlogged", async () => {
+			const { response, body } = await render(ok);
+
+			expect(response.status).toBe(200);
+			expect(body).toStrictEqual({ ok: true });
+			expect(consoleError).not.toHaveBeenCalled();
+		});
+
+		it("adds the header to a response whose headers are immutable", async () => {
+			const immutable = () => Promise.resolve(Response.redirect("http://localhost/elsewhere", 302));
+			const response = await withApiErrors(context("/api/users/42"), immutable, {});
+
+			expect(response.status).toBe(302);
+			expect(response.headers.get("location")).toBe("http://localhost/elsewhere");
+			expect(response.headers.get("X-Request-Id")).toEqual(expect.any(String));
+		});
+	});
+
+	describe("the request id", () => {
+		it.each([
+			["abc-DEF_123=", CF_RAY, "abc-DEF_123="],
+			["a".repeat(255), CF_RAY, "a".repeat(255)],
+			["a".repeat(256), CF_RAY, CF_RAY],
+			["a b", CF_RAY, CF_RAY],
+			["", CF_RAY, CF_RAY],
+		])("answers X-Request-Id %j with cf-ray %s as %s", async (sent, ray, answered) => {
+			const response = await withApiErrors(
+				context("/api/users/42", { "X-Request-Id": sent, "cf-ray": ray }),
+				ok,
+				{},
+			);
+
+			expect(response.headers.get("X-Request-Id")).toBe(answered);
+		});
+
+		it.each([
+			["an invalid X-Request-Id", { "X-Request-Id": "a b" }],
+			["no header", {}],
+		])("answers a fresh UUID for %s and no cf-ray", async (_case, headers) => {
+			const response = await withApiErrors(context("/api/users/42", headers), ok, {});
+
+			expect(response.headers.get("X-Request-Id")).toMatch(UUID);
+		});
+
+		it("puts the same id in the header and the error body", async () => {
+			const response = await withApiErrors(
+				context("/api/users/42", { "X-Request-Id": "my-id-1" }),
+				throwing(new Error("x")),
+				{},
+			);
+
+			expect(response.headers.get("X-Request-Id")).toBe("my-id-1");
+			expect(await response.json()).toMatchObject({ requestId: "my-id-1" });
+			expect(loggedRecord().requestId).toBe("my-id-1");
+		});
+	});
+
+	describe("the scope", () => {
+		it("returns the same Response object for / without a header", async () => {
+			const page = new Response("<html></html>");
+			const response = await withApiErrors(context("/"), () => Promise.resolve(page), {});
+
+			expect(response).toBe(page);
+			expect(response.headers.has("X-Request-Id")).toBe(false);
+		});
+
+		it("leaves /apiary alone", async () => {
+			const response = await withApiErrors(context("/apiary"), ok, {});
+
+			expect(response.headers.has("X-Request-Id")).toBe(false);
+		});
+
+		it("lets an error outside /api reject unchanged and unlogged", async () => {
+			const error = new Error("x");
+
+			await expect(withApiErrors(context("/about"), throwing(error), {})).rejects.toBe(error);
+			expect(consoleError).not.toHaveBeenCalled();
+		});
+
+		it("renders the generic 500 for /api itself", async () => {
+			const { response, requestId, body } = await render(throwing(new Error("x")), {}, "/api");
+
+			expect(response.status).toBe(500);
+			expect(body).toStrictEqual({ ...GENERIC_500, requestId });
+		});
+
+		it("covers /api/ with a trailing slash", async () => {
+			const response = await withApiErrors(context("/api/"), ok, {});
+
+			expect(response.headers.get("X-Request-Id")).toMatch(UUID);
+		});
+	});
+});
