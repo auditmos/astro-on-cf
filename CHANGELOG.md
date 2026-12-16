@@ -1,3 +1,22 @@
+# [1.8.0](https://github.com/auditmos/astro-on-cf/compare/v1.7.2...v1.8.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* **api-errors:** render whatever an /api handler throws ([#34](https://github.com/auditmos/astro-on-cf/issues/34)) ([97879ad](https://github.com/auditmos/astro-on-cf/commit/97879ad412b54449b4e7e1912ec16816cd5ca21a))
+* **core:** recognise an AppError from a reloaded copy of the module ([#34](https://github.com/auditmos/astro-on-cf/issues/34)) ([521c6b9](https://github.com/auditmos/astro-on-cf/commit/521c6b986a6171b3c1e0dabe02a7144c1f8fcafc))
+* **lint:** make [@ts-ignore](https://github.com/ts-ignore) an error and drop plugins that cannot report ([#33](https://github.com/auditmos/astro-on-cf/issues/33)) ([eed8be6](https://github.com/auditmos/astro-on-cf/commit/eed8be6ebc23a1b029f73324cb22940d681b6281))
+* **lint:** make no-raw-throw report, scoped to src/ outside tests ([#33](https://github.com/auditmos/astro-on-cf/issues/33)) ([d56bc2b](https://github.com/auditmos/astro-on-cf/commit/d56bc2b1ff1b6255f428709c75111c49a23ab110))
+* **lint:** make no-then-chains report everywhere Biome lints ([#33](https://github.com/auditmos/astro-on-cf/issues/33)) ([38af311](https://github.com/auditmos/astro-on-cf/commit/38af311112d54e03b9c14f756908d995aa234d0e))
+
+
+### Features
+
+* **api-errors:** render /api errors with a request id in one module ([#34](https://github.com/auditmos/astro-on-cf/issues/34)) ([60cdbd5](https://github.com/auditmos/astro-on-cf/commit/60cdbd5fe5f06081c59a19b347ae6c1c32c42cda))
+* **api:** answer /api errors through withApiErrors and unwrap ([#34](https://github.com/auditmos/astro-on-cf/issues/34)) ([601ddeb](https://github.com/auditmos/astro-on-cf/commit/601ddeb4ace6324e4dafb768a51adc76647ccdce))
+* **core:** add AppError, InvariantError, Result and unwrap ([#34](https://github.com/auditmos/astro-on-cf/issues/34)) ([db82060](https://github.com/auditmos/astro-on-cf/commit/db82060843f9d7155e3228f0a01b457152d4cc1a))
+* **init-project:** scaffold InvariantError and src/db/errors.ts with --with-db ([#34](https://github.com/auditmos/astro-on-cf/issues/34)) ([0e74f81](https://github.com/auditmos/astro-on-cf/commit/0e74f811e3a105cb11fcaa8dd5245cd47b4c0600))
+
 ## [1.7.2](https://github.com/auditmos/astro-on-cf/compare/v1.7.1...v1.7.2) (2026-12-16)
 
 
