@@ -7,6 +7,8 @@
  * `checkHealth` in, `HealthResult` out. Nothing here reaches into internals.
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { AppError } from "@/core/errors";
 import { checkHealth, DECLARED_ENVIRONMENTS } from "./index";
 
@@ -82,5 +84,15 @@ describe("checkHealth", () => {
 		expect(checkHealth({ environment: "staging", verbose: "true" })).toStrictEqual(
 			checkHealth({ environment: "staging", verbose: "true" }),
 		);
+	});
+});
+
+/** `src/pages/**` is outside test discovery, so the endpoint's one rule is read as text. */
+describe("src/pages/api/health.ts", () => {
+	const ENDPOINT = readFileSync(resolve(import.meta.dirname, "../pages/api/health.ts"), "utf8");
+
+	it("answers checkHealth's data through unwrap and writes no error JSON itself", () => {
+		expect(ENDPOINT).toMatch(/Response\.json\(\s*unwrap\(\s*checkHealth\(/);
+		expect(ENDPOINT).not.toMatch(/result\.error|\.ok\b|status:/);
 	});
 });

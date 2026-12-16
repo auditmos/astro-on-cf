@@ -6,6 +6,8 @@
  * spied on: the log record is part of the contract.
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { AppError, InvariantError } from "@/core/errors";
 import { withApiErrors } from "./index";
 
@@ -280,5 +282,25 @@ describe("withApiErrors", () => {
 
 			expect(response.headers.get("X-Request-Id")).toMatch(UUID);
 		});
+	});
+});
+
+/**
+ * Astro's middleware cannot run under Vitest, so its wiring is read as text, as
+ * `src/security-headers/index.test.ts` does for the baseline.
+ */
+describe("src/middleware.ts", () => {
+	const MIDDLEWARE = readFileSync(resolve(import.meta.dirname, "../middleware.ts"), "utf8");
+
+	it("renders through withApiErrors with the Worker's env, inside the security baseline", () => {
+		expect(MIDDLEWARE).toContain("applySecurityHeaders(await withApiErrors(context, next, env))");
+		expect(MIDDLEWARE).toContain('import { env } from "cloudflare:workers";');
+		expect(MIDDLEWARE).toContain('import { withApiErrors } from "@/api-errors";');
+	});
+
+	it("names no request-id header and no /api scope — both are this module's", () => {
+		expect(MIDDLEWARE.toLowerCase()).not.toContain("x-request-id");
+		expect(MIDDLEWARE.toLowerCase()).not.toContain("cf-ray");
+		expect(MIDDLEWARE).not.toMatch(/["']\/api/);
 	});
 });
