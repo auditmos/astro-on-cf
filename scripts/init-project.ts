@@ -15,7 +15,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
-	DB_SETUP_TS,
+	DB_SOURCE_FILES,
 	isValidProjectName,
 	missingWranglerEnvs,
 	RENAME_TARGETS,
@@ -92,14 +92,6 @@ export default defineConfig({
 		ssl: "require",
 	},
 });
-`;
-
-const DB_SCHEMA_TS = `// Re-export all per-domain tables.
-// Example: export * from "./client/table";
-export {};
-`;
-
-const DB_INDEX_TS = `export { DatabaseNotInitializedError, type DbConfig, getDb, initDatabase } from "./setup";
 `;
 
 const NEXT_STEPS_BASE = [
@@ -266,13 +258,11 @@ function stepFanoutEnv(): void {
 function stepScaffoldDb(): void {
 	console.log("\n[4/5] Scaffold Drizzle + Neon data layer");
 
-	const files: Array<[string, string]> = [
+	const files: Array<readonly [string, string]> = [
 		["drizzle-dev.config.ts", DRIZZLE_CONFIG("dev")],
 		["drizzle-staging.config.ts", DRIZZLE_CONFIG("staging")],
 		["drizzle-production.config.ts", DRIZZLE_CONFIG("production")],
-		["src/db/setup.ts", DB_SETUP_TS],
-		["src/db/schema.ts", DB_SCHEMA_TS],
-		["src/db/index.ts", DB_INDEX_TS],
+		...DB_SOURCE_FILES,
 		["src/db/migrations/dev/.gitkeep", ""],
 		["src/db/migrations/staging/.gitkeep", ""],
 		["src/db/migrations/production/.gitkeep", ""],

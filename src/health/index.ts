@@ -17,7 +17,7 @@
  */
 
 import { z } from "zod";
-import type { Result } from "@/types/result";
+import { AppError, type Result } from "@/core/errors";
 
 /** The environments `wrangler.jsonc` declares an `env` block for. */
 export const DECLARED_ENVIRONMENTS = ["dev", "staging", "production"] as const;
@@ -58,7 +58,7 @@ interface HealthReport {
 	readonly checks?: readonly HealthCheck[];
 }
 
-/** A rejected request comes back as a 400 `VALIDATION_ERROR`: returned, never thrown. */
+/** A rejected request comes back as a 400 `VALIDATION` `AppError`: returned, never thrown. */
 export type HealthResult = Result<HealthReport>;
 
 /**
@@ -71,9 +71,12 @@ export type HealthResult = Result<HealthReport>;
 export function checkHealth(input: unknown): HealthResult {
 	const parsed = HealthRequest.safeParse(input);
 	if (!parsed.success) {
+		// The contract names the first issue only: its own message, and its path as `field`.
+		const [issue] = parsed.error.issues;
+		const field = issue?.path.length ? issue.path.join(".") : undefined;
 		return {
 			ok: false,
-			error: { code: "VALIDATION_ERROR", message: z.prettifyError(parsed.error), status: 400 },
+			error: new AppError(issue?.message ?? "Invalid input", "VALIDATION", 400, field),
 		};
 	}
 

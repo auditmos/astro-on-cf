@@ -1,0 +1,140 @@
+# Decision: one `/api` error renderer in middleware, domain modules return `Result<T>`, every error body carries `requestId`
+
+**Status:** accepted · **Applies to:** `src/core/errors.ts`, `src/api-errors/`, `src/middleware.ts`, `src/health/`, `src/pages/api/`, the `--with-db` scaffold in `scripts/init-project-lib.ts`
+
+## Decision
+
+`/api` errors follow the error contract shared by the four Cloudflare templates
+(tstack-on-cf, saas-on-cf, hono-on-cf, astro-on-cf), tracked here as
+[#32](https://github.com/auditmos/astro-on-cf/issues/32) and implemented in
+[#34](https://github.com/auditmos/astro-on-cf/issues/34).
+
+**The contract**, as it applies to this template:
+
+1. **One error body.** Every error an API route answers is JSON
+   `{ error, code, field?, requestId }`. `error` is safe to show a user; clients
+   branch on `code`, never on `error`; `field` is the dot path of the input at
+   fault; `requestId` equals the `X-Request-Id` header and the log record's.
+2. **Codes.** `VALIDATION` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403,
+   `NOT_FOUND` 404, `CONFLICT` 409, `RATE_LIMITED` 429, `BAD_REQUEST` other 4xx,
+   `INTERNAL` 5xx. A template may add domain codes to `ErrorCode`; it never
+   renames a core one.
+3. **Classes,** in `src/core/errors.ts`: `AppError(message, code, status, field?)`
+   for an expected failure, `InvariantError(message)` for code that is wrong (not
+   an `AppError`, so a logged generic 500), `Result<T>` and `unwrap`. With
+   `--with-db`, `isUniqueViolation` (Postgres `23505` on `error.cause.code`) is
+   scaffolded into `src/db/errors.ts`. App source has no other class extending
+   `Error`.
+4. **One renderer.** Domain modules return `Result<T>` and never throw it.
+   Endpoints `unwrap`. Exactly one function writes error bodies: `withApiErrors`
+   in `src/api-errors/`, called from `src/middleware.ts`.
+5. **Validation.** 400 `VALIDATION` with the first failing issue's own message
+   and `field` = its path joined by `.` (omitted when the path is empty). Never
+   Zod's `error.message` or its pretty-printed summary of every issue.
+6. **Unexpected errors** are logged once as
+   `console.error(JSON.stringify({ message: "unhandled_error", requestId, method, route, error: { name, message, stack } }))`,
+   with `route` the matched route pattern. Values of `DATABASE_USERNAME`,
+   `DATABASE_PASSWORD` and `DATABASE_HOST` of 8 or more characters become
+   `[redacted]` in `error.message` and `error.stack`. The answer is 500
+   `{ error: "Internal server error", code: "INTERNAL", requestId }`. An
+   `AppError` is rendered and not logged, whatever its status, as long as
+   `Response` accepts that status with a body (200–599 except 204, 205, 304)
+   and the body serialises. One it refuses is wrong code: the logged generic
+   500. The renderer never throws, whatever was thrown, so every `/api` error
+   is JSON with `X-Request-Id` and the security headers.
+7. **Request id.** A caller's `X-Request-Id` is kept when it is 1–255 characters
+   of `[A-Za-z0-9_=-]`; otherwise Cloudflare's `cf-ray`, else
+   `crypto.randomUUID()`. It is echoed as `X-Request-Id` on every `/api`
+   response, successes included.
+8. **Server functions** are TanStack Start's; this template has none.
+9. **Lint.** `no-raw-throw` (app source, tests exempt) and `no-then-chains`
+   report through `register_diagnostic` (#33).
+
+**This template's adaptation:**
+
+- **The renderer is a module the middleware calls, for `/api` only.** Astro has
+  no `onError`. `withApiErrors(context, next, env)` wraps `await next()` in
+  `try`/`catch` for a path of `/api` or `/api/*`; for any other path it returns
+  `next()` untouched, so pages keep Astro's error page. The scope rule and the
+  header name live in the module; `src/middleware.ts` only composes it with the
+  security baseline: `applySecurityHeaders(await withApiErrors(context, next, env))`.
+- **`env` is passed in by the middleware**, which imports it from
+  `cloudflare:workers`. The module never imports `cloudflare:workers`, so Vitest
+  runs it without a stub.
+- **Validation runs in the domain module's `safeParse`**, as the endpoint rules
+  already required. The module returns the `AppError`; the endpoint never parses
+  a schema itself.
+- **No `ApiError` or `toApiError`.** No frontend calls this API.
+- **No `HTTPException` mapping.** Astro has none.
+
+**Out of scope, unchanged:**
+
+- **An unknown `/api` path or an unhandled method** (`GET /api/nope`,
+  `POST /api/health`). Astro answers its HTML 404 page through the middleware;
+  it keeps it, now with `X-Request-Id`. The Hono siblings leave Hono's text 404
+  the same way.
+- **Requests stopped by Astro's origin check** (e.g. `DELETE /api/health`
+  without a body: 403, `text/plain`). Astro answers them before
+  `src/middleware.ts` runs, so they carry no JSON, no `X-Request-Id` and no
+  security headers.
+
+## Context
+
+Before #34, `AppError` was a plain interface. A validation failure answered
+`{ error, code }` with a code outside the contract, Zod's pretty-printed
+summary of every issue as `error`, and no `field`. No response carried a request
+id. A thrown error got Astro's default 500. `src/pages/api/health.ts` mapped its
+own `Result` with a local helper, and the `--with-db` scaffold wrote its own
+error class for an uninitialised database. A client written against a sibling
+template's errors could not read this one's.
+
+## Alternatives considered
+
+- **Keep a `Result`-to-`Response` helper per endpoint**, as the rules prescribed. Rejected.
+  Every endpoint would be a second renderer, and a thrown error would still
+  reach Astro's 500. `unwrap` sends every failure to the one renderer.
+- **Mount Hono under `src/pages/api/[...slug].ts` and reuse `onError`.**
+  Rejected for one endpoint: it adds a router and a dependency to a template
+  whose rules reserve Hono for 10+ endpoints or shared middleware.
+- **Import `env` from `cloudflare:workers` inside `src/api-errors/`.** Rejected.
+  Vitest cannot resolve it and `vitest.config.ts` has no stub; passing it in is
+  the split `checkHealth` already uses.
+- **Render every error in the middleware, pages included.** Rejected. Pages
+  answer HTML; Astro's error page is the right answer there.
+- **Log an `AppError` with status ≥ 500.** Rejected. Contract point 6 logs only
+  unexpected errors; an `AppError` was chosen by the code that threw it.
+
+## Why
+
+The `requestId` a user reads off an error body is the one in the
+`X-Request-Id` header and in the logged line, so "it failed" becomes one log
+search. That holds only when every `/api` error passes through one function,
+which is why endpoints `unwrap` instead of rendering. A Drizzle error's message
+carries the SQL and its parameters, so it is logged with the secrets the
+scaffold writes redacted, and never answered.
+
+## Trade-offs accepted
+
+- **`unwrap` throws.** A failure is a return value from the domain module to the
+  endpoint only; past that it is an exception.
+- **A caller chooses its own `requestId`.** A well-formed `X-Request-Id` is
+  trusted, so ids can collide in logs. It is a correlation aid, not an audit
+  identifier.
+- **Redaction is literal.** Only the three `DATABASE_*` values, as written, at
+  8 or more characters. A URL-encoded form of a value, or any other secret, is
+  logged as it is.
+- **Astro's own 404 and origin-check answers stay outside the contract** (see
+  "Out of scope").
+
+## Decide differently when
+
+- **The API grows past ten endpoints or needs shared route middleware** (auth,
+  rate limits). Mount Hono under `src/pages/api/[...slug].ts`, move the
+  renderer to `onError` as in hono-on-cf, and map `HTTPException` per contract
+  point 2.
+- **A frontend in this app calls the API.** Add `ApiError` and `toApiError`
+  from tstack-on-cf so the UI branches on `code` and `field`.
+- **A proxy in front of the Worker forwards untrusted `X-Request-Id` headers
+  and log correlation must be tamper-proof.** Stop trusting the caller's id.
+- **The project adds secrets beyond the `DATABASE_*` three.** Add their names
+  to `SECRET_ENV_NAMES` in `src/api-errors/index.ts`.

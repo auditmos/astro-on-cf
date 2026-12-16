@@ -119,16 +119,10 @@ export function symbolFor(result: RenameResult | FanoutResult): string {
 /** `src/db/setup.ts` as `--with-db` writes it. Lives here, not in init-project.ts, so a test can run it. */
 export const DB_SETUP_TS = `import { neon } from "@neondatabase/serverless";
 import { drizzle, type NeonHttpDatabase } from "drizzle-orm/neon-http";
+import { InvariantError } from "@/core/errors";
 import * as schema from "./schema";
 
 let db: NeonHttpDatabase<typeof schema> | undefined;
-
-export class DatabaseNotInitializedError extends Error {
-	constructor() {
-		super("Database not initialized — call initDatabase() first.");
-		this.name = "DatabaseNotInitializedError";
-	}
-}
 
 export type DbConfig = {
 	host: string;
@@ -145,7 +139,37 @@ export function initDatabase(config: DbConfig): void {
 }
 
 export function getDb(): NeonHttpDatabase<typeof schema> {
-	if (!db) throw new DatabaseNotInitializedError();
+	if (!db) throw new InvariantError("Database not initialized — call initDatabase() first.");
 	return db;
 }
 `;
+
+/** `src/db/errors.ts` as `--with-db` writes it: tstack-on-cf's `isUniqueViolation`. */
+export const DB_ERRORS_TS = `/**
+ * Drizzle wraps every Postgres error in \`DrizzleQueryError\`, whose message holds
+ * only the SQL and its parameters. The Postgres code is on \`error.cause\`.
+ */
+export function isUniqueViolation(error: unknown): boolean {
+	if (!(error instanceof Error)) return false;
+	const cause = error.cause;
+	if (cause instanceof Error) {
+		const pgCode = (cause as Error & { code?: string }).code;
+		if (pgCode === "23505") return true;
+	}
+	return false;
+}
+`;
+
+/** The `src/db/` source files `--with-db` writes, as [path, contents]. */
+export const DB_SOURCE_FILES: ReadonlyArray<readonly [string, string]> = [
+	["src/db/setup.ts", DB_SETUP_TS],
+	["src/db/errors.ts", DB_ERRORS_TS],
+	[
+		"src/db/schema.ts",
+		`// Re-export all per-domain tables.
+// Example: export * from "./client/table";
+export {};
+`,
+	],
+	["src/db/index.ts", `export { type DbConfig, getDb, initDatabase } from "./setup";\n`],
+];

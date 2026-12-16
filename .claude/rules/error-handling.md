@@ -1,20 +1,45 @@
 # Error Handling
 
-Domain modules return `Result<T>` from `src/types/result.ts` for every failure a caller should handle, and never throw it. `AppError` is `{ code, message, status, field? }`: the module picks the status, the endpoint only copies it. `src/health/` with `src/pages/api/health.ts` is the worked example.
+`/api` errors follow the contract shared with tstack-on-cf, saas-on-cf and hono-on-cf. Why, and what this template adapts: `docs/decisions/error-handling.md`. `src/health/` with `src/pages/api/health.ts` is the worked example.
 
-## Errors
+## Classes (`src/core/errors.ts`)
 
-| Source | How | Body |
+- `AppError(message, code, status, field?)`: an expected failure. Its message, code and field reach the client
+- `InvariantError(message)`: the code or its wiring is wrong (not initialised, missing config, broken contract). Not an `AppError`, so it becomes a logged, generic 500. Use it instead of a class of your own: app source has no other class extending `Error`, and never `throw new Error(...)`
+- `Result<T> = { ok: true; data: T } | { ok: false; error: AppError }` and `unwrap(result)`, which returns `data` or throws the `AppError`
+- No `ApiError` / `toApiError`: no frontend calls this API
+
+## Codes (`ErrorCode`)
+
+| Code | Status | When |
 |---|---|---|
-| Domain module | return `{ ok: false, error: AppError }` with an UPPER_SNAKE `code` (`NOT_FOUND`, `CONFLICT`) | `{ error, code }` with the `AppError` status, written by the endpoint's `resultToResponse` |
-| Validation failure | the module's Zod `safeParse` fails: `AppError` `VALIDATION_ERROR`, status 400, message from `z.prettifyError()` | `{ error, code }` |
-| Anything unexpected | let it propagate | Astro's default error handler, 500 |
+| `VALIDATION` | 400 | input fails its schema, or the body is not JSON |
+| `UNAUTHORIZED` | 401 | no valid credentials |
+| `FORBIDDEN` | 403 | valid credentials, action not allowed |
+| `NOT_FOUND` | 404 | |
+| `CONFLICT` | 409 | e.g. a unique violation |
+| `RATE_LIMITED` | 429 | |
+| `BAD_REQUEST` | other 4xx | |
+| `INTERNAL` | 5xx | anything unexpected |
 
-- Don't add an `ApiError` class: `Result<T>` covers every expected failure in a request
-- Code that runs outside a request (Worker startup, `getDb()` before `initDatabase()`) throws its own typed class extending `Error`, e.g. `DatabaseNotInitializedError`. Never `throw new Error(...)`
+Add a domain code to the union when a client must branch on it; never rename a core one.
+
+## One renderer
+
+Domain modules return `Result<T>` for every failure a caller should expect, and never throw it. Endpoints `unwrap` it and never write error JSON. `withApiErrors` in `src/api-errors/`, called from `src/middleware.ts` for `/api` and `/api/*` only, is the one function that writes an error body:
+
+| Thrown | Status | Body | Logged |
+|---|---|---|---|
+| `AppError` | its `status` | `{ error, code, field?, requestId }` | no |
+| `AppError` whose status cannot carry a body (outside 200–599, or 204, 205, 304) or whose body will not serialise: wrong code | 500 | the generic body below | as below |
+| anything else (`InvariantError`, a Drizzle error, a non-`Error`) | 500 | `{ error: "Internal server error", code: "INTERNAL", requestId }` | once, `console.error(JSON.stringify({ message: "unhandled_error", requestId, method, route, error }))`, `DATABASE_*` values redacted |
+
+- Every `/api` response carries `X-Request-Id`, equal to the body's `requestId`
+- Validation: the module's Zod `safeParse` fails → `AppError` with the first issue's own message, `"VALIDATION"`, 400, and `field` = the issue's path joined by `.` (`undefined` when the path is empty). Never Zod's `error.message` or its pretty-printed summary
+- Pages outside `/api` keep Astro's error page
 - Postgres errors (with `--with-db`): `.claude/rules/db/drizzle-errors.md`
 
 ## Success Responses
 
-- The module's data as-is: `Response.json(result.data, { status })`; a delete returns `new Response(null, { status: 204 })`
+- The module's data as-is: `Response.json(unwrap(result))`; a delete returns `new Response(null, { status: 204 })`
 - Lists: `{ data, pagination: { total, limit, offset, hasMore } }`

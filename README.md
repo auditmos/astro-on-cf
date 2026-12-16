@@ -71,11 +71,14 @@ src/
 │   ├── sitemap.xml.ts           # Sitemap route (SSR — nothing here is prerendered)
 │   ├── robots.txt.ts            # Robots route, pointing at the sitemap
 │   └── api/                     # API endpoints (./api/<name>.ts)
-│       └── health.ts            # Exemplar: parse, delegate, respond
+│       └── health.ts            # Exemplar: parse, delegate, answer through unwrap
 ├── health/                      # The pure module it delegates to, plus its tests
+├── core/
+│   └── errors.ts                # AppError, InvariantError, Result<T>, unwrap
+├── api-errors/                  # The one /api error renderer: X-Request-Id, JSON errors
 ├── seo/                         # Sitemap, robots and link-preview tags
-├── middleware.ts                # Renders, then applies the security-header baseline
-├── security-headers/            # That baseline — the only place a header is named
+├── middleware.ts                # Renders through api-errors, then applies the security-header baseline
+├── security-headers/            # That baseline — the only place a security header is named
 ├── layouts/
 │   └── Layout.astro             # Shared HTML shell
 ├── styles/
