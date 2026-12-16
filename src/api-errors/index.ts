@@ -22,6 +22,7 @@ const CALLER_REQUEST_ID = /^[A-Za-z0-9_=-]{1,255}$/;
 const SECRET_ENV_NAMES = ["DATABASE_USERNAME", "DATABASE_PASSWORD", "DATABASE_HOST"] as const;
 const MIN_SECRET_LENGTH = 8;
 const REDACTED = "[redacted]";
+const UNPRINTABLE = "[unprintable]";
 
 type ApiContext = Pick<APIContext, "url" | "request" | "routePattern">;
 
@@ -51,26 +52,26 @@ function requestIdFor(headers: Headers): string {
 	return headers.get(RAY_HEADER) || crypto.randomUUID();
 }
 
+/**
+ * Total: it runs inside `withApiErrors`' `catch`, so anything it threw would
+ * reach Astro as an empty 500 with no request id, no log line and no security
+ * headers. Whatever was thrown, it answers JSON and logs an unexpected error once.
+ */
 function renderError(
 	thrown: unknown,
 	requestId: string,
 	context: ApiContext,
 	env: object,
 ): Response {
-	if (thrown instanceof AppError) {
-		// `field: undefined` is dropped by JSON serialisation, so the key appears only when set.
-		return Response.json(
-			{ error: thrown.message, code: thrown.code, field: thrown.field, requestId },
-			{ status: thrown.status },
-		);
-	}
+	const rendered = renderAppError(thrown, requestId);
+	if (rendered) return rendered;
 
 	const record = {
 		message: "unhandled_error",
 		requestId,
 		method: context.request.method,
 		route: context.routePattern,
-		error: describe(thrown, secretsIn(env)),
+		error: describe(thrown, env),
 	};
 	// biome-ignore lint/suspicious/noConsole: the contract's one log record for an unexpected error (#32, point 6)
 	console.error(JSON.stringify(record));
@@ -80,15 +81,68 @@ function renderError(
 	);
 }
 
-function describe(thrown: unknown, secrets: readonly string[]) {
-	if (!(thrown instanceof Error)) {
-		return { name: "NonError", message: redact(String(thrown), secrets) };
+/**
+ * The `AppError`'s own response, or `undefined` when `thrown` is not one or when
+ * `Response` refuses it: a status outside 200–599, one that allows no body
+ * (204, 205, 304), or a body that will not serialise. That is wrong code, so it
+ * falls through to the logged generic 500.
+ */
+function renderAppError(thrown: unknown, requestId: string): Response | undefined {
+	try {
+		if (!(thrown instanceof AppError)) return undefined;
+		// `field: undefined` is dropped by JSON serialisation, so the key appears only when set.
+		return Response.json(
+			{ error: thrown.message, code: thrown.code, field: thrown.field, requestId },
+			{ status: thrown.status },
+		);
+	} catch {
+		return undefined;
 	}
+}
+
+/**
+ * `{ name, message, stack? }`, every field a string with the secrets redacted.
+ * Each field is read on its own, so one that cannot be read or printed (a
+ * throwing getter, a null-prototype object) costs that field, not the record.
+ */
+function describe(thrown: unknown, env: object) {
+	const secrets = secretsIn(env);
+	if (!isError(thrown)) {
+		return {
+			name: "NonError",
+			message: redact(
+				text(() => thrown),
+				secrets,
+			),
+		};
+	}
+	const stack = attempt(() => thrown.stack, undefined);
 	return {
-		name: thrown.name,
-		message: redact(thrown.message, secrets),
-		stack: thrown.stack === undefined ? undefined : redact(thrown.stack, secrets),
+		name: text(() => thrown.name),
+		message: redact(
+			text(() => thrown.message),
+			secrets,
+		),
+		stack: typeof stack === "string" ? redact(stack, secrets) : undefined,
 	};
+}
+
+/** `instanceof Error`, which throws for a proxy whose prototype trap throws. */
+function isError(value: unknown): value is Error {
+	return attempt(() => value instanceof Error, false);
+}
+
+/** What `read` returns, as `String` prints it, or a placeholder when either throws. */
+function text(read: () => unknown): string {
+	return attempt(() => String(read()), UNPRINTABLE);
+}
+
+function attempt<T>(read: () => T, fallback: T): T {
+	try {
+		return read();
+	} catch {
+		return fallback;
+	}
 }
 
 /** Secret values long enough to redact safely, longest first so a value inside another cannot leak its rest. */

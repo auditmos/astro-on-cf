@@ -248,6 +248,140 @@ describe("withApiErrors", () => {
 		});
 	});
 
+	/**
+	 * The rule (round 2 of #34): whatever an `/api` handler throws, `withApiErrors`
+	 * resolves to a JSON error response with `X-Request-Id`, and an unexpected
+	 * error is logged exactly once. An `AppError` whose status cannot be a response
+	 * with a body, or whose body will not serialise, is wrong code: the generic 500.
+	 * Every position a thrown value reaches the renderer through, times both envs.
+	 */
+	describe("whatever an /api handler throws", () => {
+		const SECRET = "s3cret-passw0rd";
+		const ENVS: ReadonlyArray<readonly [string, object]> = [
+			["no secret", {}],
+			["a secret", { DATABASE_PASSWORD: SECRET }],
+		];
+		const appError = (status: number) => () => new AppError("x", "INTERNAL", status);
+		const errorWith = (props: object) => () =>
+			Object.assign(new Error(`auth failed for ${SECRET}`), props);
+
+		const STACK = expect.any(String);
+		const AUTH_FAILED = expect.stringMatching(/^auth failed for /);
+		const nonError = (message: string) => ({ name: "NonError", message });
+
+		/** [thrown, how to build it, the logged `error` record]. */
+		const GENERIC: ReadonlyArray<readonly [string, () => unknown, Record<string, unknown>]> = [
+			...[0, 100, 199, 600, 1000, Number.NaN, 204, 205, 304].map(
+				(status) =>
+					[
+						`an AppError with status ${status}`,
+						appError(status),
+						{ name: "AppError", message: "x", stack: STACK },
+					] as const,
+			),
+			[
+				"an AppError whose field will not serialise",
+				() => new AppError("x", "CONFLICT", 409, 1n as unknown as string),
+				{ name: "AppError", message: "x", stack: STACK },
+			],
+			["a null-prototype object", () => Object.create(null), nonError("[unprintable]")],
+			[
+				"an object whose toString throws",
+				() => ({
+					toString() {
+						throw new Error("toString");
+					},
+				}),
+				nonError("[unprintable]"),
+			],
+			[
+				"a proxy whose prototype trap throws",
+				() =>
+					new Proxy(
+						{},
+						{
+							getPrototypeOf() {
+								throw new Error("trap");
+							},
+						},
+					),
+				nonError("[object Object]"),
+			],
+			[
+				"an Error whose message is an object",
+				errorWith({ message: { secret: SECRET } }),
+				{ name: "Error", message: "[object Object]", stack: STACK },
+			],
+			[
+				"an Error whose stack is null",
+				errorWith({ stack: null }),
+				{ name: "Error", message: AUTH_FAILED },
+			],
+			[
+				"an Error whose name is an object",
+				errorWith({ name: { not: "a string" } }),
+				{ name: "[object Object]", message: AUTH_FAILED, stack: STACK },
+			],
+			[
+				"an Error whose message getter throws",
+				() =>
+					Object.defineProperty(new Error("x"), "message", {
+						get() {
+							throw new Error("getter");
+						},
+					}),
+				// V8 formats `stack` lazily from `message`, so it cannot be read either.
+				{ name: "Error", message: "[unprintable]" },
+			],
+			[
+				"an Error whose stack getter throws",
+				() =>
+					Object.defineProperty(new Error(`auth failed for ${SECRET}`), "stack", {
+						get() {
+							throw new Error("getter");
+						},
+					}),
+				{ name: "Error", message: AUTH_FAILED },
+			],
+			["undefined", () => undefined, nonError("undefined")],
+			["null", () => null, nonError("null")],
+			["1", () => 1, nonError("1")],
+			["1n", () => 1n, nonError("1")],
+			['Symbol("s")', () => Symbol("s"), nonError("Symbol(s)")],
+			["{ a: 1 }", () => ({ a: 1 }), nonError("[object Object]")],
+		];
+
+		it.each(
+			GENERIC.flatMap(([label, make, logged]) =>
+				ENVS.map(([envLabel, env]) => [label, envLabel, make, env, logged] as const),
+			),
+		)("answers %s with %s as the logged generic 500", async (_label, _env, make, env, logged) => {
+			const { response, requestId, body } = await render(throwing(make()), env);
+
+			expect(response.status).toBe(500);
+			expect(response.headers.get("content-type")).toContain("application/json");
+			expect(body).toStrictEqual({ ...GENERIC_500, requestId });
+			const record = loggedRecord();
+			expect(record).toMatchObject({ message: "unhandled_error", requestId });
+			expect(record.error).toStrictEqual(logged);
+			if (Object.keys(env).length > 0) {
+				expect(String(consoleError.mock.calls[0])).not.toContain(SECRET);
+			}
+		});
+
+		it.each(
+			[400, 499, 500, 599].flatMap((status) =>
+				ENVS.map(([envLabel, env]) => [status, envLabel, env] as const),
+			),
+		)("renders an AppError with status %s with %s, unlogged", async (status, _env, env) => {
+			const { response, requestId, body } = await render(throwing(appError(status)()), env);
+
+			expect(response.status).toBe(status);
+			expect(body).toStrictEqual({ error: "x", code: "INTERNAL", requestId });
+			expect(consoleError).not.toHaveBeenCalled();
+		});
+	});
+
 	describe("the scope", () => {
 		it("returns the same Response object for / without a header", async () => {
 			const page = new Response("<html></html>");
