@@ -60,6 +60,53 @@ describe("InvariantError", () => {
 	});
 });
 
+/**
+ * Vite's dev server reloads the module graph when it discovers a dependency
+ * mid-request, so a caller can hold one copy of this module while a handler
+ * throws from another (round 2 of #34). `vi.resetModules()` makes that second copy.
+ */
+describe("AppError across two copies of this module", () => {
+	async function secondCopy() {
+		vi.resetModules();
+		const copy = await import("./errors");
+		expect(copy.AppError).not.toBe(AppError);
+		return copy;
+	}
+
+	it("recognises an AppError from the other copy, both ways", async () => {
+		const copy = await secondCopy();
+
+		expect(new copy.AppError("x", "CONFLICT", 409) instanceof AppError).toBe(true);
+		expect(new AppError("x", "CONFLICT", 409) instanceof copy.AppError).toBe(true);
+	});
+
+	it("still rejects an InvariantError from either copy", async () => {
+		const copy = await secondCopy();
+
+		expect(new copy.InvariantError("x") instanceof AppError).toBe(false);
+		expect(new InvariantError("x") instanceof copy.AppError).toBe(false);
+	});
+
+	it.each([
+		["an Error named AppError", () => Object.assign(new Error("x"), { name: "AppError" })],
+		[
+			"an object shaped like one",
+			() => ({ name: "AppError", message: "x", code: "CONFLICT", status: 409 }),
+		],
+		["null", () => null],
+		["a string", () => "AppError"],
+	])("does not take %s for an AppError", (_case, make: () => unknown) => {
+		expect(make() instanceof AppError).toBe(false);
+	});
+
+	it("keeps instanceof exact for a subclass", () => {
+		class DomainError extends AppError {}
+
+		expect(new DomainError("x", "CONFLICT", 409) instanceof AppError).toBe(true);
+		expect(new AppError("x", "CONFLICT", 409) instanceof DomainError).toBe(false);
+	});
+});
+
 describe("unwrap", () => {
 	it("returns the data of a success", () => {
 		expect(unwrap({ ok: true, data: 1 })).toBe(1);

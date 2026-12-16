@@ -55,6 +55,25 @@ async function render(next: () => Promise<Response>, env: object = {}, path = "/
 
 describe("withApiErrors", () => {
 	describe("an AppError", () => {
+		it("renders one thrown by a reloaded copy of @/core/errors (Vite dev, round 2 of #34)", async () => {
+			vi.resetModules();
+			const copy = await import("@/core/errors");
+			expect(copy.AppError).not.toBe(AppError);
+
+			const { response, requestId, body } = await render(
+				throwing(new copy.AppError("Invalid option", "VALIDATION", 400, "verbose")),
+			);
+
+			expect(response.status).toBe(400);
+			expect(body).toStrictEqual({
+				error: "Invalid option",
+				code: "VALIDATION",
+				field: "verbose",
+				requestId,
+			});
+			expect(consoleError).not.toHaveBeenCalled();
+		});
+
 		it("renders message, code, field and requestId with its status, unlogged", async () => {
 			const { response, requestId, body } = await render(
 				throwing(new AppError("Email taken", "CONFLICT", 409, "email")),

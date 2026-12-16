@@ -20,8 +20,30 @@ export type ErrorCode =
 	| "BAD_REQUEST"
 	| "INTERNAL";
 
+/**
+ * Registered, so every copy of this module shares it: Vite's dev server reloads
+ * the module graph when it discovers a dependency mid-request, and the
+ * middleware can then hold one copy of `AppError` while a handler throws another.
+ */
+const APP_ERROR_BRAND: unique symbol = Symbol.for("astro-on-cf/AppError");
+
 /** An expected failure: its message, code and field reach the client. */
 export class AppError extends Error {
+	readonly [APP_ERROR_BRAND] = true;
+
+	/**
+	 * `instanceof AppError` by brand rather than by prototype, so an `AppError`
+	 * from another copy of this module still is one. A subclass keeps the
+	 * ordinary prototype check.
+	 */
+	static [Symbol.hasInstance](value: unknown): boolean {
+		// biome-ignore lint/complexity/noThisInStatic: `this` is the subclass `instanceof` names; `AppError` here would brand-match every subclass
+		if (this !== AppError) return Function.prototype[Symbol.hasInstance].call(this, value);
+		return (
+			typeof value === "object" && value !== null && Reflect.get(value, APP_ERROR_BRAND) === true
+		);
+	}
+
 	constructor(
 		message: string,
 		public code: ErrorCode,
