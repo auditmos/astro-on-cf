@@ -26,6 +26,7 @@ import {
 	DB_SOURCE_FILES,
 	isValidProjectName,
 	missingWranglerEnvs,
+	ORIGINAL_WORKER_NAME,
 	RENAME_TARGETS,
 	stripJsonc,
 	symbolFor,
@@ -239,7 +240,19 @@ describe("DB_KNIP_ENTRIES", () => {
 	});
 });
 
-describe("addKnipEntries", () => {
+/**
+ * These tests ship with every project init-project makes, and there it has edited
+ * knip.jsonc (or the owner has since). It renames package.json in every one of
+ * them, so only the template still holds the knip.jsonc they are about.
+ */
+const IS_TEMPLATE =
+	(
+		JSON.parse(readFileSync(resolve(import.meta.dirname, "../package.json"), "utf8")) as {
+			name?: string;
+		}
+	).name === ORIGINAL_WORKER_NAME;
+
+describe.runIf(IS_TEMPLATE)("addKnipEntries on this repository's knip.jsonc", () => {
 	const knipJsonc = readFileSync(resolve(import.meta.dirname, "../knip.jsonc"), "utf8");
 	const entryStart = knipJsonc.indexOf('\t"entry"');
 	const entryLine = knipJsonc.slice(entryStart, knipJsonc.indexOf("\n", entryStart) + 1);
@@ -269,7 +282,9 @@ ${after}`,
 
 		expect(addKnipEntries(once, DB_KNIP_ENTRIES)).toEqual({ content: once, result: "skipped" });
 	});
+});
 
+describe("addKnipEntries", () => {
 	it("appends only the entries the array lacks", () => {
 		const content = '{\n\t"entry": ["src/db/errors.ts", "a.ts"]\n}\n';
 
@@ -317,10 +332,14 @@ ${after}`,
 			'{\n\t// entry points\n\t"entry" /* a */ : /* b */ ["a.ts"]\n}\n',
 			'{\n\t// entry points\n\t"entry" /* a */ : /* b */ ["a.ts", "src/db/index.ts", "src/db/errors.ts"]\n}\n',
 		],
-	])("edits the entry array in %s", (_, content, expected) => {
+	])("edits the entry array in %s, and skips its own result", (_, content, expected) => {
 		expect(addKnipEntries(content, DB_KNIP_ENTRIES)).toEqual({
 			content: expected,
 			result: "merged",
+		});
+		expect(addKnipEntries(expected, DB_KNIP_ENTRIES)).toEqual({
+			content: expected,
+			result: "skipped",
 		});
 	});
 

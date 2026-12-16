@@ -2,8 +2,9 @@
  * Integration test for init-project.ts (issue #38).
  *
  * Runs the real script with tsx in a scratch copy, never in this repository: it
- * rewrites package.json and knip.jsonc beside it. Only those two are copied; the
- * other steps report the files they lack and carry on.
+ * rewrites package.json and knip.jsonc beside it. Both are fixtures, not copies:
+ * these tests ship with every project init-project makes, whose own files it has
+ * edited. The other steps report the files they lack and carry on.
  */
 
 import { spawn, spawnSync } from "node:child_process";
@@ -15,7 +16,19 @@ import { addKnipEntries, DB_KNIP_ENTRIES } from "./init-project-lib";
 const ROOT = resolve(import.meta.dirname, "..");
 const TSX = join(ROOT, "node_modules/.bin/tsx");
 const BIOME = join(ROOT, "node_modules/.bin/biome");
-const KNIP_JSONC = readFileSync(join(ROOT, "knip.jsonc"), "utf8");
+/** The template's knip.jsonc before any init-project run. */
+const KNIP_JSONC = `{
+	"$schema": "https://unpkg.com/knip@6/schema.json",
+	"entry": ["src/pages/**/*.{astro,ts}", "scripts/*.ts", "taze.config.ts"],
+	"project": ["src/**/*.{ts,tsx,astro}", "scripts/**/*.ts"],
+	"ignore": ["src/__fixtures__/**"],
+	"ignoreDependencies": [
+		// Consumed through CSS (\`@import "tailwindcss"\`), a channel knip does not follow.
+		"tailwindcss"
+	]
+}
+`;
+const PACKAGE_JSON = `${JSON.stringify({ name: "astro-on-cf", scripts: { test: "vitest run" } }, null, "\t")}\n`;
 const HINT = 'add "src/db/index.ts" and "src/db/errors.ts" to its "entry" array by hand';
 
 let sandbox = "";
@@ -26,7 +39,7 @@ beforeEach(() => {
 	for (const file of ["init-project.ts", "init-project-lib.ts", "init-project-types.ts"]) {
 		cpSync(join(ROOT, "scripts", file), join(sandbox, "scripts", file));
 	}
-	cpSync(join(ROOT, "package.json"), join(sandbox, "package.json"));
+	writeFileSync(join(sandbox, "package.json"), PACKAGE_JSON);
 	writeFileSync(join(sandbox, "knip.jsonc"), KNIP_JSONC);
 });
 
@@ -129,7 +142,7 @@ describe("addKnipEntries output", () => {
 	// biome.json decides how the edited array is laid out: a scaffolded project's
 	// `pnpm lint` fails on a knip.jsonc its formatter would rewrite.
 	it.each([
-		["this repository's knip.jsonc", KNIP_JSONC],
+		["the template's knip.jsonc", KNIP_JSONC],
 		["a 100-column line", `{\n\t"entry": ["${"x".repeat(45)}"],\n\t"x": 1\n}\n`],
 		["a 101-column line", `{\n\t"entry": ["${"x".repeat(46)}"],\n\t"x": 1\n}\n`],
 		["a multi-line array that fits", '{\n\t"entry": [\n\t\t"a.ts"\n\t],\n\t"x": 1\n}\n'],
