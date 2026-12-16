@@ -1,3 +1,17 @@
+# [1.9.0](https://github.com/auditmos/astro-on-cf/compare/v1.8.0...v1.9.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* **api-errors:** redact the URL-encoded form of a secret and error.name ([#36](https://github.com/auditmos/astro-on-cf/issues/36)) ([d468940](https://github.com/auditmos/astro-on-cf/commit/d4689406be4418f87fc5c92d5f53c66676f0dd3c))
+* **init-project:** let the project's biome lay out the edited knip.jsonc ([#38](https://github.com/auditmos/astro-on-cf/issues/38)) ([ed80bf5](https://github.com/auditmos/astro-on-cf/commit/ed80bf5f9792d023eb30a5ebc620ca559d5ac4a7))
+
+
+### Features
+
+* **init-project:** --with-db adds src/db entries to knip.jsonc ([#38](https://github.com/auditmos/astro-on-cf/issues/38)) ([92b7b7e](https://github.com/auditmos/astro-on-cf/commit/92b7b7e8c4ed6fc3a5c34a862c04159b3b2fb791))
+* **init-project:** add the data layer's entries to knip.jsonc's entry array ([#38](https://github.com/auditmos/astro-on-cf/issues/38)) ([196428e](https://github.com/auditmos/astro-on-cf/commit/196428e1353cc8941e774a2a6693a2d6fd4d10e4))
+
 # [1.8.0](https://github.com/auditmos/astro-on-cf/compare/v1.7.2...v1.8.0) (2026-12-16)
 
 
