@@ -8,34 +8,35 @@
 
 ## Handler shape
 
+The endpoint hands raw input to the domain module and maps the `Result<T>` it returns (`src/pages/api/health.ts` is the shipped example):
+
 ```ts
 import type { APIRoute } from "astro";
-import { env } from "cloudflare:workers";
-import { z } from "zod";
+import { createClient } from "@/clients";
+import type { Result } from "@/types/result";
 
-const CreateInput = z.object({ name: z.string().min(1) });
-
-export const POST: APIRoute = async ({ request }) => {
-	const parsed = CreateInput.safeParse(await request.json());
-	if (!parsed.success) {
-		return Response.json({ error: parsed.error.message }, { status: 400 });
+function resultToResponse<T>(result: Result<T>, successStatus = 200): Response {
+	if (!result.ok) {
+		return Response.json(
+			{ error: result.error.message, code: result.error.code },
+			{ status: result.error.status },
+		);
 	}
+	return Response.json(result.data, { status: successStatus });
+}
 
-	// bindings + vars from wrangler.jsonc are typed on `env`
-	const _appEnv = env.CLOUDFLARE_ENV;
-	// ...mutation
-	return Response.json({ ok: true }, { status: 201 });
-};
+export const POST: APIRoute = async ({ request }) =>
+	resultToResponse(await createClient(await request.json().catch(() => null)), 201);
 ```
 
 ## Conventions
 
-- Always validate request body / query / params with Zod **at the boundary**.
+- The domain module validates the raw input with Zod and returns a 400 `VALIDATION_ERROR` on failure; the endpoint never parses a schema itself. Bodies and codes: `.claude/rules/error-handling.md`.
+- `resultToResponse` stays local to the endpoint file, as in hono-on-cf; once a second endpoint needs it, move it into a module under `src/`.
 - Always set explicit `status` on the `Response`.
-- Access Cloudflare bindings through `import { env } from "cloudflare:workers"` — typed via `worker-configuration.d.ts`.
 - Don't share request state via module-level mutables — Workers reuse isolates across requests.
 - For DB access, call `getDb()` (initialized once per isolate from `src/db/setup.ts` if the data layer is enabled).
-- Known failures come back from the domain module as a typed error (see `HealthInputError` in `src/health/index.ts`); the route maps them to status codes. Unexpected errors propagate to Astro's default error handler.
+- Unexpected errors propagate to Astro's default error handler.
 
 ## When to add Hono
 
@@ -49,5 +50,4 @@ In that case mount a single Hono instance under `src/pages/api/[...slug].ts` and
 ## Don't
 
 - Don't return raw strings without a `status` — the default 200 hides errors.
-- Don't `throw new Error("msg")` — use a typed error class so callers can branch.
-- Don't read `process.env` — Cloudflare Workers don't expose it. Use `import { env } from "cloudflare:workers"`.
+- Don't read `process.env` at runtime. It carries only text vars and secrets as untyped strings; `env` from `cloudflare:workers` is typed and also holds KV/D1/R2 bindings.

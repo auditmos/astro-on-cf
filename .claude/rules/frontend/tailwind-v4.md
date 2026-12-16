@@ -1,3 +1,9 @@
+---
+paths:
+  - "**/*.css"
+  - "**/*.astro"
+---
+
 # Tailwind CSS v4
 
 ## Setup in this template
@@ -34,11 +40,10 @@ Use `@utility` in CSS (not `@layer utilities`):
 
 ## Variants & states
 
-- Dark mode: configure via `@variant dark (...)` in CSS. Default is `prefers-color-scheme`.
+- Dark mode defaults to `prefers-color-scheme`. For a class toggle: `@custom-variant dark (&:where(.dark, .dark *));`.
 - Group / peer / data variants work as in v3 — no config change needed.
 
 ## Don't
 
 - Don't use the v3 plugin API (`tailwind.config.js`) — v4 ignores it.
-- Don't `@apply` shadcn-specific patterns this template doesn't ship — start from raw utilities.
 - Don't import `tailwindcss/base` etc. separately — a single `@import "tailwindcss";` covers preflight + utilities.

@@ -1,11 +1,16 @@
-# Atomic Import Edits
+# Atomic Symbol Edits
 
-PostToolUse hooks (biome, eslint, etc.) may auto-delete "unused" imports between sequential edits.
+A biome hook rewrites unused symbols after every edit, so add each new symbol in the same Edit as its first use.
 
-**Always combine import additions with their usage in a single Edit call.**
+After every Edit/Write to a non-`.astro` file, the PostToolUse hook in `.claude/settings.json` runs `biome check --write --unsafe --skip=correctness/noUnusedImports` on that file. Whatever is unused *between* two edits gets "fixed":
+
+- an unused function, variable or parameter is renamed with a `_` prefix (`helper` → `_helper`); the next Edit that uses the real name then points at nothing
+- an unused import is kept, but `pnpm lint` fails on it (`noUnusedImports` is an error)
+
+**Add a new function, variable or import in the same Edit call as its first use.**
 
 If the edit is too large for one call:
-1. Add the usage/code FIRST (even if it has import errors temporarily)
-2. Add the import SECOND — now it's immediately "used" and won't be removed
+1. Add the usage FIRST (even if it does not resolve yet)
+2. Add the definition or import SECOND — it is used the moment it lands, so the hook leaves it alone
 
-Never add an import in one Edit and its usage in a separate Edit.
+After a multi-edit change, grep the file for `_`-prefixed names you did not write.

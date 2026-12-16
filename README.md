@@ -22,7 +22,7 @@ See [Quick Start](#quick-start) below for the dev-loop commands.
 - **No framework lock-in** — pure Astro by default. Add React/Vue/Svelte islands per project with `pnpm astro add <integration>` only when you actually need them.
 - **Type-safe end-to-end** — `astro check` + strict TypeScript, Zod at every endpoint boundary, typed Cloudflare `Env`.
 - **Three-env wrangler** — `dev`, `staging`, `production` blocks shipped out of the box, one Worker each. Deploy with `pnpm deploy:staging` / `pnpm deploy:production`.
-- **Agent-friendly** — project rules in `.claude/rules/` activate automatically based on the files you touch. Mirrors the conventions of every other Auditmos template repo (`saas-on-cf`, `tstack-on-cf`, `hono-on-cf`).
+- **Agent-friendly** — project rules in `.claude/rules/` load automatically; the situational ones (deployment, Tailwind, Drizzle) only once the agent opens a matching file. Mirrors the conventions of every other Auditmos template repo (`saas-on-cf`, `tstack-on-cf`, `hono-on-cf`).
 
 ## Quick Start
 
@@ -180,7 +180,7 @@ Same conventions as `tstack-on-cf` and `hono-on-cf`: domain-per-folder, narrow p
 This template is set up for agent-assisted development:
 
 - `CLAUDE.md` → symlink to `AGENTS.md` — project-wide agent guide.
-- `.claude/rules/` — topic rules (`general.md`, `deep-modules.md`, `error-handling.md`, `atomic-imports.md`, `cloudflare-deployment.md`, plus `frontend/{astro,tailwind-v4}.md` and `api/astro-endpoints.md`) that load in every session.
+- `.claude/rules/` — topic rules (`general.md`, `deep-modules.md`, `error-handling.md`, `atomic-imports.md`, `frontend/astro.md`, `api/astro-endpoints.md`) that load in every session, plus `cloudflare-deployment.md`, `frontend/tailwind-v4.md` and `db/drizzle-errors.md`, scoped by a `paths:` header to the files they concern.
 - `/docs` — single source of truth for business requirements / design docs.
 - `llms.txt` — the agent index, **generated** from `AGENTS.md` and `.claude/rules/` by `pnpm gen:llms-txt`. `public/llms.txt` symlinks to it so a deployed clone serves it at `/llms.txt`; there is no second copy to keep in sync. A drift test fails if the committed file falls behind the tree.
 

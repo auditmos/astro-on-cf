@@ -1,3 +1,8 @@
+---
+paths:
+  - "wrangler.jsonc"
+---
+
 # Cloudflare Deployment Rules
 
 ## Custom Domains vs Routes

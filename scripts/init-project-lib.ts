@@ -115,3 +115,37 @@ export function symbolFor(result: RenameResult | FanoutResult): string {
 	if (result === "skipped") return "·";
 	return "✗";
 }
+
+/** `src/db/setup.ts` as `--with-db` writes it. Lives here, not in init-project.ts, so a test can run it. */
+export const DB_SETUP_TS = `import { neon } from "@neondatabase/serverless";
+import { drizzle, type NeonHttpDatabase } from "drizzle-orm/neon-http";
+import * as schema from "./schema";
+
+let db: NeonHttpDatabase<typeof schema> | undefined;
+
+export class DatabaseNotInitializedError extends Error {
+	constructor() {
+		super("Database not initialized — call initDatabase() first.");
+		this.name = "DatabaseNotInitializedError";
+	}
+}
+
+export type DbConfig = {
+	host: string;
+	username: string;
+	password: string;
+};
+
+export function initDatabase(config: DbConfig): void {
+	if (db) return;
+	const username = encodeURIComponent(config.username);
+	const password = encodeURIComponent(config.password);
+	const url = \`postgresql://\${username}:\${password}@\${config.host}\`;
+	db = drizzle(neon(url), { schema });
+}
+
+export function getDb(): NeonHttpDatabase<typeof schema> {
+	if (!db) throw new DatabaseNotInitializedError();
+	return db;
+}
+`;

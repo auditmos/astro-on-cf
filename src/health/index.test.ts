@@ -7,7 +7,7 @@
  * `checkHealth` in, `HealthResult` out. Nothing here reaches into internals.
  */
 
-import { checkHealth, DECLARED_ENVIRONMENTS, HealthInputError } from "./index";
+import { checkHealth, DECLARED_ENVIRONMENTS } from "./index";
 
 describe("checkHealth", () => {
 	describe("success shape", () => {
@@ -49,13 +49,16 @@ describe("checkHealth", () => {
 			["a verbose flag that is not a boolean literal", { environment: "dev", verbose: "yes" }],
 			["a non-object input", "dev"],
 			["null", null],
-		])("rejects %s", (_case, input) => {
+		])("rejects %s as a 400 VALIDATION_ERROR", (_case, input) => {
 			const result = checkHealth(input);
 
 			expect(result.ok).toBe(false);
 			if (result.ok) throw new Error("expected a validation failure");
-			expect(result.error).toBeInstanceOf(HealthInputError);
-			expect(result.error.name).toBe("HealthInputError");
+			expect(result.error).toStrictEqual({
+				code: "VALIDATION_ERROR",
+				message: expect.any(String),
+				status: 400,
+			});
 			expect(result.error.message.length).toBeGreaterThan(0);
 		});
 

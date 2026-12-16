@@ -14,7 +14,9 @@
  *     `main()` and mocking fs.
  */
 
+import ts from "typescript";
 import {
+	DB_SETUP_TS,
 	isValidProjectName,
 	missingWranglerEnvs,
 	RENAME_TARGETS,
@@ -116,5 +118,45 @@ describe("symbolFor", () => {
 	it("maps everything else to a failure mark", () => {
 		expect(symbolFor("missing")).toBe("✗");
 		expect(symbolFor("no-template")).toBe("✗");
+	});
+});
+
+describe("DB_SETUP_TS", () => {
+	type DbConfig = { host: string; username: string; password: string };
+	type SetupModule = { initDatabase(config: DbConfig): void; getDb(): URL };
+
+	/** Runs the generated setup.ts with `neon()` parsing its connection string the way the driver does (`new URL`). */
+	function loadSetup(): SetupModule {
+		const { outputText } = ts.transpileModule(DB_SETUP_TS, {
+			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+		});
+		const stubs: Record<string, unknown> = {
+			"@neondatabase/serverless": { neon: (url: string) => new URL(url) },
+			"drizzle-orm/neon-http": { drizzle: (client: URL) => client },
+			"./schema": {},
+		};
+		const cjs = { exports: {} };
+		new Function("require", "module", "exports", outputText)(
+			(id: string) => stubs[id],
+			cjs,
+			cjs.exports,
+		);
+		return cjs.exports as SetupModule;
+	}
+
+	it.each([
+		["a password with /", { username: "neondb_owner", password: "pa/ss" }],
+		["a password with #", { username: "neondb_owner", password: "pa#ss" }],
+		["a password with ?", { username: "neondb_owner", password: "pa?ss" }],
+		["a password with %", { username: "neondb_owner", password: "100%sure" }],
+		["a password with @ and :", { username: "neondb_owner", password: "p@ss:word" }],
+		["a username with /", { username: "team/owner", password: "secret" }],
+	])("passes %s to the driver intact", (_, credentials) => {
+		const setup = loadSetup();
+		setup.initDatabase({ host: "ep-cool-name.eu-central-1.aws.neon.tech", ...credentials });
+		const url = setup.getDb();
+		expect(url.hostname).toBe("ep-cool-name.eu-central-1.aws.neon.tech");
+		expect(decodeURIComponent(url.username)).toBe(credentials.username);
+		expect(decodeURIComponent(url.password)).toBe(credentials.password);
 	});
 });

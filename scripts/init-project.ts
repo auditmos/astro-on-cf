@@ -15,6 +15,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
+	DB_SETUP_TS,
 	isValidProjectName,
 	missingWranglerEnvs,
 	RENAME_TARGETS,
@@ -93,36 +94,12 @@ export default defineConfig({
 });
 `;
 
-const DB_SETUP_TS = `import { neon } from "@neondatabase/serverless";
-import { drizzle, type NeonHttpDatabase } from "drizzle-orm/neon-http";
-import * as schema from "./schema";
-
-let db: NeonHttpDatabase<typeof schema> | undefined;
-
-export type DbConfig = {
-	host: string;
-	username: string;
-	password: string;
-};
-
-export function initDatabase(config: DbConfig): void {
-	if (db) return;
-	const url = \`postgresql://\${config.username}:\${config.password}@\${config.host}\`;
-	db = drizzle(neon(url), { schema });
-}
-
-export function getDb(): NeonHttpDatabase<typeof schema> {
-	if (!db) throw new Error("Database not initialized — call initDatabase() first.");
-	return db;
-}
-`;
-
 const DB_SCHEMA_TS = `// Re-export all per-domain tables.
 // Example: export * from "./client/table";
 export {};
 `;
 
-const DB_INDEX_TS = `export { initDatabase, getDb, type DbConfig } from "./setup";
+const DB_INDEX_TS = `export { DatabaseNotInitializedError, type DbConfig, getDb, initDatabase } from "./setup";
 `;
 
 const NEXT_STEPS_BASE = [

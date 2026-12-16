@@ -2,7 +2,7 @@
 
 ## Pages, layouts, components
 
-- Pages live in `src/pages/`. File path → URL route. `.astro`, `.md`, `.mdx` and `.ts` (endpoints) are valid.
+- Pages live in `src/pages/`. File path → URL route. `.astro`, `.md` and `.ts` (endpoints) are valid; `.mdx` needs `pnpm astro add mdx` first.
 - Layouts in `src/layouts/`. Wrap children with `<slot />`. Re-use across pages.
 - A reusable component gets its own folder under `src/` once a second page needs it; there is no `src/components/` waiting for them.
 - Path alias `@/*` resolves to `src/*`.
@@ -19,24 +19,9 @@
 - Use `client:visible` for heavy islands below the fold. For a tool opened on demand, load its module with `import()` when the control is activated and check that a first keyboard or touch activation works.
 - When a project has likely next destinations, enable `prefetch: true` and mark those internal links with `data-astro-prefetch`. The default strategy prefetches on hover or focus. Compare cold and warm navigation before marking more links.
 
-## API endpoints
+## Cloudflare request context
 
-- File: `src/pages/api/<name>.ts`. Export `const GET`, `POST`, `PUT`, `PATCH`, `DELETE` as named functions of type `APIRoute`.
-- Return `new Response(...)` or `Response.json(...)`. Always set explicit `status`.
-- Validate input with Zod at the endpoint boundary. Return `400` on parse failure with the error message in body.
-- For multi-route APIs use `[...slug].ts` catch-all + a small dispatcher.
-
-## Cloudflare runtime access (Astro v6 + `@astrojs/cloudflare` v13)
-
-- Access bindings via `import { env } from "cloudflare:workers"` — this is now the only supported path in Astro v6. The old `Astro.locals.runtime.env` was removed.
-- For request-scoped values: `Astro.request.cf` (CF metadata), global `caches`, `Astro.locals.cfContext` (ExecutionContext).
-- `env` is typed automatically via `worker-configuration.d.ts`. Re-run `pnpm cf-typegen` after editing `wrangler.jsonc` bindings.
-
-```ts
-import { env } from "cloudflare:workers";
-
-const dbHost = env.DATABASE_HOST; // typed by Cloudflare.Env
-```
+Bindings come from `env` (see "Cloudflare runtime" in `AGENTS.md`). Every `Astro.locals.runtime.*` getter throws in v6; per request use `Astro.request.cf` (CF metadata), the global `caches`, and `Astro.locals.cfContext` (ExecutionContext, for `waitUntil`).
 
 ## Data fetching
 
@@ -46,10 +31,20 @@ const dbHost = env.DATABASE_HOST; // typed by Cloudflare.Env
 
 ## Content collections (when adding markdown)
 
-- `src/content/` with a `config.ts` schema (Zod). Type-safe `getEntry()` / `getCollection()`.
-- Add the `astro:content` reference to `env.d.ts` if you start using it.
+- Define collections in `src/content.config.ts`, not `src/content/config.ts`: Astro 6 rejects the legacy path with `LegacyContentConfigError`.
+- Every collection needs a `loader` (`glob` / `file` from `astro/loaders`). Import `z` from `astro/zod` (`astro:schema` is deprecated).
+- Read with `getCollection()` / `getEntry()`. Types are generated into `.astro/types.d.ts`, which `tsconfig.json` already includes.
 
-## Generated files — never edit
+```ts
+// src/content.config.ts
+import { defineCollection } from "astro:content";
+import { glob } from "astro/loaders";
+import { z } from "astro/zod";
 
-- `worker-configuration.d.ts` (regen with `pnpm cf-typegen`)
-- `.astro/**` (regen on `astro dev` / `astro build` / `astro sync`)
+const blog = defineCollection({
+	loader: glob({ pattern: "**/*.md", base: "./src/content/blog" }),
+	schema: z.object({ title: z.string(), date: z.coerce.date() }),
+});
+
+export const collections = { blog };
+```

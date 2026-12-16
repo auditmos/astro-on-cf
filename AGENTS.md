@@ -25,6 +25,7 @@ Astro (SSR) on Cloudflare Workers, with Tailwind v4 and an optional Drizzle + Ne
 - `src/pages/api/` — Astro API endpoints, one file per route or `[...slug].ts` for catch-all
 - `src/pages/api/health.ts` — the exemplar endpoint: parses, delegates, responds, nothing else
 - `src/health/` — the pure module beneath it, and the thing that carries the tests
+- `src/types/result.ts` — `Result<T>` with `AppError { code, message, status }`, what every domain module returns (same shape as hono-on-cf)
 - `src/pages/sitemap.xml.ts`, `src/pages/robots.txt.ts` — routes, not static files: nothing is prerendered here for a build-time sitemap to enumerate
 - `src/seo/` — the module beneath them, and the source of every link-preview tag the layout emits
 - `src/middleware.ts` — the one middleware: renders, then applies the header baseline. No policy of its own
@@ -75,11 +76,11 @@ If `--with-db` was passed during `init-project`, you also get `db:generate:{dev,
 
 Prefer **deep modules** (Ousterhout): small interface hiding large implementation. Test at module boundaries, not internals. See `.claude/rules/deep-modules.md`.
 
-Technology-specific rules live in `.claude/rules/` and load in every session — `.claude/rules/frontend/astro.md`, `.claude/rules/frontend/tailwind-v4.md`, `.claude/rules/api/astro-endpoints.md`, `.claude/rules/cloudflare-deployment.md`, `.claude/rules/error-handling.md`, `.claude/rules/atomic-imports.md`, `.claude/rules/general.md`.
+Topic rules live in `.claude/rules/` and load in every session, except those with a `paths:` header, which load once a matching file is read: `.claude/rules/cloudflare-deployment.md` (`wrangler.jsonc`), `.claude/rules/frontend/tailwind-v4.md` (`*.css`, `*.astro`), `.claude/rules/db/drizzle-errors.md` (the `--with-db` data layer).
 
 ## Cloudflare runtime
 
-Access bindings through `import { env } from "cloudflare:workers"` — this is the only supported pattern in Astro v6 + `@astrojs/cloudflare` v13 (the old `Astro.locals.runtime.env` was removed). `env` is typed against `worker-configuration.d.ts`. After editing `wrangler.jsonc` bindings, run `pnpm cf-typegen`.
+Access bindings through `import { env } from "cloudflare:workers"` — this is the only supported pattern in Astro v6 + `@astrojs/cloudflare` v13 (the old `Astro.locals.runtime.env` was removed). `env` is typed against `worker-configuration.d.ts`. After editing `wrangler.jsonc` bindings, run `pnpm cf-typegen`. Custom domains, HTTPS and redirect loops: `.claude/rules/cloudflare-deployment.md`.
 
 `wrangler.jsonc` ships with three env blocks (`dev`, `staging`, `production`) — each gets its own Worker name. Deploy with `pnpm deploy:staging` / `pnpm deploy:production`. There is no environment-less deploy script: an unqualified deploy publishes to the top-level Worker that no `env` block owns, and `scripts/deploy-scripts.test.ts` fails if one is added back. Deploys are manual by design — CI gates the build but never ships.
 
@@ -112,10 +113,4 @@ Run manually before declaring done:
 - `/docs` is the single source of truth for business requirements
 - Apply review notes/status updates directly in the corresponding design doc
 - Never create separate md files for reviews/audits/analyses unless explicitly asked
-</important>
-
-<important if="you are editing wrangler.jsonc or adding Cloudflare bindings">
-- Run `pnpm cf-typegen` immediately to keep `worker-configuration.d.ts` in sync
-- Don't edit `worker-configuration.d.ts` by hand — it's auto-generated
-- Prefer `custom_domain: true` over `routes` with `zone_name` (see `.claude/rules/cloudflare-deployment.md`)
 </important>

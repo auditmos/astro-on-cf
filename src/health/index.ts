@@ -17,6 +17,7 @@
  */
 
 import { z } from "zod";
+import type { Result } from "@/types/result";
 
 /** The environments `wrangler.jsonc` declares an `env` block for. */
 export const DECLARED_ENVIRONMENTS = ["dev", "staging", "production"] as const;
@@ -57,17 +58,8 @@ interface HealthReport {
 	readonly checks?: readonly HealthCheck[];
 }
 
-/** A rejected health request. Recoverable, so it is returned rather than thrown. */
-export class HealthInputError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "HealthInputError";
-	}
-}
-
-export type HealthResult =
-	| { readonly ok: true; readonly data: HealthReport }
-	| { readonly ok: false; readonly error: HealthInputError };
+/** A rejected request comes back as a 400 `VALIDATION_ERROR`: returned, never thrown. */
+export type HealthResult = Result<HealthReport>;
 
 /**
  * Validate a health request and report on it.
@@ -81,7 +73,7 @@ export function checkHealth(input: unknown): HealthResult {
 	if (!parsed.success) {
 		return {
 			ok: false,
-			error: new HealthInputError(z.prettifyError(parsed.error)),
+			error: { code: "VALIDATION_ERROR", message: z.prettifyError(parsed.error), status: 400 },
 		};
 	}
 

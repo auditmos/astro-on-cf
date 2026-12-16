@@ -1,28 +1,20 @@
 # Error Handling
 
-## Layered Approach
+Domain modules return `Result<T>` from `src/types/result.ts` for every failure a caller should handle, and never throw it. `AppError` is `{ code, message, status, field? }`: the module picks the status, the endpoint only copies it. `src/health/` with `src/pages/api/health.ts` is the worked example.
 
-| Layer | Pattern | Location |
-|-------|---------|----------|
-| Domain module | Return `Result<T>` for recoverable failures; define a typed error class per domain (`HealthInputError` in `src/health/index.ts` is the example) | `src/<domain>/` |
-| Endpoint | Map a failed result to an explicit status with `Response.json({ error }, { status })` | `src/pages/api/` |
-| DB (with `--with-db`) | Drizzle wraps pg errors in `DrizzleQueryError` | `src/db/` |
+## Errors
 
-Unexpected errors propagate to Astro's default error handler.
+| Source | How | Body |
+|---|---|---|
+| Domain module | return `{ ok: false, error: AppError }` with an UPPER_SNAKE `code` (`NOT_FOUND`, `CONFLICT`) | `{ error, code }` with the `AppError` status, written by the endpoint's `resultToResponse` |
+| Validation failure | the module's Zod `safeParse` fails: `AppError` `VALIDATION_ERROR`, status 400, message from `z.prettifyError()` | `{ error, code }` |
+| Anything unexpected | let it propagate | Astro's default error handler, 500 |
 
-## Drizzle Error Unwrapping
+- Don't add an `ApiError` class: `Result<T>` covers every expected failure in a request
+- Code that runs outside a request (Worker startup, `getDb()` before `initDatabase()`) throws its own typed class extending `Error`, e.g. `DatabaseNotInitializedError`. Never `throw new Error(...)`
+- Postgres errors (with `--with-db`): `.claude/rules/db/drizzle-errors.md`
 
-`error.cause` holds original Postgres error, NOT `error.message`.
-`error.message` = `"Failed query: <SQL>\nparams: <values>"` — never contains constraint info.
-Check `error.cause.code` for pg codes (e.g. `23505` = unique violation).
+## Success Responses
 
-## Response Consistency
-
-```ts
-// Success
-return Response.json({ data: entity }, { status: 200 })
-
-// Error
-return Response.json({ error: "Not found" }, { status: 404 })
-return Response.json({ error: "Validation failed", details: errors }, { status: 400 })
-```
+- The module's data as-is: `Response.json(result.data, { status })`; a delete returns `new Response(null, { status: 204 })`
+- Lists: `{ data, pagination: { total, limit, offset, hasMore } }`
