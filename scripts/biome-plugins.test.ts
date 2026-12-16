@@ -74,3 +74,17 @@ describe("no-raw-throw plugin", () => {
 		expect(diagnostics(relPath, RAW_THROW, "plugin")).toEqual([]);
 	});
 });
+
+const THEN_CHAIN = `export const probe = (p: Promise<number>) => p.then((n) => n + 1);
+`;
+
+describe("no-then-chains plugin", () => {
+	it.each(["src/probe.ts", "src/probe.test.ts", "scripts/probe.ts"])(
+		"rejects a .then() chain in %s",
+		(relPath) => {
+			expect(diagnostics(relPath, THEN_CHAIN, "plugin")).toEqual([
+				{ severity: "error", message: "Use `await` instead of a `.then()` chain." },
+			]);
+		},
+	);
+});
