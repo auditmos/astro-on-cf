@@ -8,35 +8,27 @@
 
 ## Handler shape
 
-The endpoint hands raw input to the domain module and maps the `Result<T>` it returns (`src/pages/api/health.ts` is the shipped example):
+The endpoint hands raw input to the domain module and answers its data through `unwrap` (`src/pages/api/health.ts` is the shipped example):
 
 ```ts
 import type { APIRoute } from "astro";
 import { createClient } from "@/clients";
-import type { Result } from "@/types/result";
-
-function resultToResponse<T>(result: Result<T>, successStatus = 200): Response {
-	if (!result.ok) {
-		return Response.json(
-			{ error: result.error.message, code: result.error.code },
-			{ status: result.error.status },
-		);
-	}
-	return Response.json(result.data, { status: successStatus });
-}
+import { unwrap } from "@/core/errors";
 
 export const POST: APIRoute = async ({ request }) =>
-	resultToResponse(await createClient(await request.json().catch(() => null)), 201);
+	Response.json(unwrap(await createClient(await request.json().catch(() => null))), {
+		status: 201,
+	});
 ```
 
 ## Conventions
 
-- The domain module validates the raw input with Zod and returns a 400 `VALIDATION_ERROR` on failure; the endpoint never parses a schema itself. Bodies and codes: `.claude/rules/error-handling.md`.
-- `resultToResponse` stays local to the endpoint file, as in hono-on-cf; once a second endpoint needs it, move it into a module under `src/`.
-- Always set explicit `status` on the `Response`.
+- The domain module validates the raw input with Zod and returns a 400 `VALIDATION` `AppError` on failure (a body that is not JSON arrives as `null` and fails the same way); the endpoint never parses a schema itself.
+- `unwrap` throws a failure's `AppError`; `withApiErrors` in `src/api-errors/`, called from `src/middleware.ts`, renders it. An endpoint never writes error JSON. Bodies and codes: `.claude/rules/error-handling.md`.
+- Always set explicit `status` on a success `Response` other than 200.
 - Don't share request state via module-level mutables — Workers reuse isolates across requests.
 - For DB access, call `getDb()` (initialized once per isolate from `src/db/setup.ts` if the data layer is enabled).
-- Unexpected errors propagate to Astro's default error handler.
+- Unexpected errors propagate to `withApiErrors`: logged once, answered with a generic 500 `INTERNAL`.
 
 ## When to add Hono
 

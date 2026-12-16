@@ -10,7 +10,7 @@ Biome and `tsc` already enforce: no explicit `any` (`noExplicitAny`), no `@ts-ig
 - Prefer discriminated unions over boolean flags
 
 ```ts
-// Good: discriminated union (the project's own is `Result<T>` in src/types/result.ts)
+// Good: discriminated union (the project's own is `Result<T>` in src/core/errors.ts)
 type Result<T, E> = { ok: true; data: T } | { ok: false; error: E }
 
 // Bad: boolean flag
