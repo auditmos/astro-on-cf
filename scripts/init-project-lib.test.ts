@@ -266,14 +266,7 @@ describe.runIf(IS_TEMPLATE)("addKnipEntries on this repository's knip.jsonc", ()
 		expect(after).toContain("// Consumed through CSS");
 
 		expect(addKnipEntries(knipJsonc, DB_KNIP_ENTRIES)).toEqual({
-			content: `${before}\t"entry": [
-		"src/pages/**/*.{astro,ts}",
-		"scripts/*.ts",
-		"taze.config.ts",
-		"src/db/index.ts",
-		"src/db/errors.ts"
-	],
-${after}`,
+			content: `${before}\t"entry": ["src/pages/**/*.{astro,ts}", "scripts/*.ts", "taze.config.ts", "src/db/index.ts", "src/db/errors.ts"],\n${after}`,
 			result: "merged",
 		});
 	});
@@ -324,39 +317,46 @@ describe("addKnipEntries", () => {
 			'{\n\t"workspaces": { ".": { "entry": ["w.ts"] } },\n\t"entry": ["a.ts", "src/db/index.ts", "src/db/errors.ts"]\n}\n',
 		],
 		[
-			"a multi-line array that fits on one line",
-			'{\n\t"entry": [\n\t\t"a.ts"\n\t],\n\t"x": 1\n}\n',
-			'{\n\t"entry": ["a.ts", "src/db/index.ts", "src/db/errors.ts"],\n\t"x": 1\n}\n',
-		],
-		[
 			"comments around the key",
 			'{\n\t// entry points\n\t"entry" /* a */ : /* b */ ["a.ts"]\n}\n',
 			'{\n\t// entry points\n\t"entry" /* a */ : /* b */ ["a.ts", "src/db/index.ts", "src/db/errors.ts"]\n}\n',
 		],
-	])("edits the entry array in %s, and skips its own result", (_, content, expected) => {
-		expect(addKnipEntries(content, DB_KNIP_ENTRIES)).toEqual({
-			content: expected,
-			result: "merged",
-		});
-		expect(addKnipEntries(expected, DB_KNIP_ENTRIES)).toEqual({
-			content: expected,
-			result: "skipped",
-		});
-	});
-
-	// `\t"entry": ["<n x's>", "src/db/index.ts", "src/db/errors.ts"],` spans n + 55 columns,
-	// a tab counting 2: biome keeps it on one line up to its lineWidth of 100.
-	const atWidth = (n: number) => `{\n\t"entry": ["${"x".repeat(n)}"],\n\t"x": 1\n}\n`;
-
-	it("keeps the array on one line when the line is exactly 100 columns", () => {
-		expect(addKnipEntries(atWidth(45), DB_KNIP_ENTRIES).content).toBe(
-			`{\n\t"entry": ["${"x".repeat(45)}", "src/db/index.ts", "src/db/errors.ts"],\n\t"x": 1\n}\n`,
-		);
-	});
-
-	it("puts one item per line when the line would be 101 columns", () => {
-		expect(addKnipEntries(atWidth(46), DB_KNIP_ENTRIES).content).toBe(
-			`{\n\t"entry": [\n\t\t"${"x".repeat(46)}",\n\t\t"src/db/index.ts",\n\t\t"src/db/errors.ts"\n\t],\n\t"x": 1\n}\n`,
-		);
-	});
+		[
+			"an empty array on several lines",
+			'{\n\t"entry": [\n\t]\n}\n',
+			'{\n\t"entry": ["src/db/index.ts", "src/db/errors.ts"]\n}\n',
+		],
+		[
+			"items on lines of their own",
+			'{\n\t"entry": [\n\t\t"a.ts",\n\t\t"b.ts"\n\t],\n\t"x": 1\n}\n',
+			'{\n\t"entry": [\n\t\t"a.ts",\n\t\t"b.ts",\n\t\t"src/db/index.ts",\n\t\t"src/db/errors.ts"\n\t],\n\t"x": 1\n}\n',
+		],
+		[
+			"two items on the last line of a multi-line array",
+			'{\n\t"entry": [\n\t\t"a.ts", "b.ts"\n\t]\n}\n',
+			'{\n\t"entry": [\n\t\t"a.ts", "b.ts",\n\t\t"src/db/index.ts",\n\t\t"src/db/errors.ts"\n\t]\n}\n',
+		],
+		[
+			"a multi-line array indented with spaces",
+			'{\n  "entry": [\n    "a.ts"\n  ]\n}\n',
+			'{\n  "entry": [\n    "a.ts",\n    "src/db/index.ts",\n    "src/db/errors.ts"\n  ]\n}\n',
+		],
+		[
+			"a multi-line array with CRLF line ends",
+			'{\r\n\t"entry": [\r\n\t\t"a.ts"\r\n\t]\r\n}\r\n',
+			'{\r\n\t"entry": [\r\n\t\t"a.ts",\r\n\t\t"src/db/index.ts",\r\n\t\t"src/db/errors.ts"\r\n\t]\r\n}\r\n',
+		],
+	])(
+		"edits the entry array in %s, keeping its layout, and skips its own result",
+		(_, content, expected) => {
+			expect(addKnipEntries(content, DB_KNIP_ENTRIES)).toEqual({
+				content: expected,
+				result: "merged",
+			});
+			expect(addKnipEntries(expected, DB_KNIP_ENTRIES)).toEqual({
+				content: expected,
+				result: "skipped",
+			});
+		},
+	);
 });

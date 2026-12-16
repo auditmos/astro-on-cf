@@ -191,10 +191,6 @@ export {};
  */
 export const DB_KNIP_ENTRIES = ["src/db/index.ts", "src/db/errors.ts"] as const;
 
-/** biome.json's `lineWidth`, and the columns biome counts per tab (its default `indentWidth`). */
-const LINE_WIDTH = 100;
-const TAB_COLUMNS = 2;
-
 /** Index of the value of the root object's `key`, or -1 when the root object has no such key. */
 function rootValueOf(content: string, key: string): number {
 	const quoted = JSON.stringify(key);
@@ -239,42 +235,64 @@ function skipSpace(content: string, from: number): number {
 	return index;
 }
 
+type StringArray = {
+	/** The string literals as written. */
+	items: string[];
+	/** Index of the first character of the last item, -1 when there is none. */
+	lastStart: number;
+	/** Index just past the closing bracket. */
+	end: number;
+};
+
 /**
- * The string literals, as written, of the array opening at `open`, and the index
- * just past it. Undefined for anything else in it (a comment, a non-string, a
- * trailing comma): rewriting such an array would lose or misread it.
+ * The array of strings opening at `open`. Undefined for anything else in it (a
+ * comment, a non-string, a trailing comma): rewriting such an array would lose or
+ * misread it.
  */
-function stringItems(content: string, open: number): { items: string[]; end: number } | undefined {
+function stringItems(content: string, open: number): StringArray | undefined {
 	const items: string[] = [];
+	let lastStart = -1;
 	let index = skipSpace(content, open + 1);
-	if (content[index] === "]") return { items, end: index + 1 };
+	if (content[index] === "]") return { items, lastStart, end: index + 1 };
 	while (content[index] === '"') {
 		const end = endOfString(content, index);
 		items.push(content.slice(index, end));
+		lastStart = index;
 		index = skipSpace(content, end);
-		if (content[index] === "]") return { items, end: index + 1 };
+		if (content[index] === "]") return { items, lastStart, end: index + 1 };
 		if (content[index] !== ",") return undefined;
 		index = skipSpace(content, index + 1);
 	}
 	return undefined;
 }
 
-function columns(text: string): number {
-	return text.length + (TAB_COLUMNS - 1) * (text.split("\t").length - 1);
-}
-
-/** The array as biome formats it: on one line when that line fits, else one item per line. */
-function renderArray(items: readonly string[], linePrefix: string, lineSuffix: string): string {
-	const flat = `[${items.join(", ")}]`;
-	if (columns(`${linePrefix}${flat}${lineSuffix.trimEnd()}`) <= LINE_WIDTH) return flat;
-	const indent = /^\s*/.exec(linePrefix)?.[0] ?? "";
-	return `[\n${items.map((item) => `${indent}\t${item}`).join(",\n")}\n${indent}]`;
+/** `content` with `missing` appended to the array at `open`, which keeps its layout. */
+function appendItems(
+	content: string,
+	open: number,
+	array: StringArray,
+	missing: readonly string[],
+): string {
+	const last = array.items[array.items.length - 1];
+	if (last === undefined || !content.slice(open, array.end).includes("\n")) {
+		const items = [...array.items, ...missing].join(", ");
+		return `${content.slice(0, open)}[${items}]${content.slice(array.end)}`;
+	}
+	const lineStart = content.lastIndexOf("\n", array.lastStart) + 1;
+	const indent = /^[ \t]*/.exec(content.slice(lineStart, array.lastStart))?.[0] ?? "";
+	const newline = content.includes("\r\n") ? "\r\n" : "\n";
+	const lastEnd = array.lastStart + last.length;
+	const added = missing.map((item) => `,${newline}${indent}${item}`).join("");
+	return `${content.slice(0, lastEnd)}${added}${content.slice(lastEnd)}`;
 }
 
 /**
  * Append `entries` missing from the root `"entry": [ … ]` array of a knip.jsonc,
- * editing its text so every other line, comments included, stays as it is.
- * Text without such an array of strings comes back unchanged as "unrecognised".
+ * editing its text so every other line, comments included, stays as it is. The
+ * array keeps its layout: on one line it stays there, and with items on lines of
+ * their own the new ones get lines of their own. How biome would lay it out is
+ * init-project's to ask biome. Text without such an array of strings comes back
+ * unchanged as "unrecognised".
  */
 export function addKnipEntries(
 	content: string,
@@ -289,14 +307,5 @@ export function addKnipEntries(
 		.filter((entry) => !array.items.includes(entry));
 	if (missing.length === 0) return { content, result: "skipped" };
 
-	const lineEnd = content.indexOf("\n", array.end);
-	const rendered = renderArray(
-		[...array.items, ...missing],
-		content.slice(content.lastIndexOf("\n", open) + 1, open),
-		content.slice(array.end, lineEnd === -1 ? content.length : lineEnd),
-	);
-	return {
-		content: `${content.slice(0, open)}${rendered}${content.slice(array.end)}`,
-		result: "merged",
-	};
+	return { content: appendItems(content, open, array, missing), result: "merged" };
 }
