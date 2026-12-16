@@ -15,8 +15,11 @@
  */
 
 import ts from "typescript";
+import * as coreErrors from "@/core/errors";
 import {
+	DB_ERRORS_TS,
 	DB_SETUP_TS,
+	DB_SOURCE_FILES,
 	isValidProjectName,
 	missingWranglerEnvs,
 	RENAME_TARGETS,
@@ -121,28 +124,45 @@ describe("symbolFor", () => {
 	});
 });
 
+/** Runs generated TypeScript as CommonJS, resolving `require` from `stubs` by module id. */
+function runGenerated(source: string, stubs: Record<string, unknown>): unknown {
+	const { outputText } = ts.transpileModule(source, {
+		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+	});
+	const cjs = { exports: {} };
+	new Function("require", "module", "exports", outputText)(
+		(id: string) => stubs[id],
+		cjs,
+		cjs.exports,
+	);
+	return cjs.exports;
+}
+
 describe("DB_SETUP_TS", () => {
 	type DbConfig = { host: string; username: string; password: string };
 	type SetupModule = { initDatabase(config: DbConfig): void; getDb(): URL };
 
-	/** Runs the generated setup.ts with `neon()` parsing its connection string the way the driver does (`new URL`). */
+	/**
+	 * Runs the generated setup.ts with `neon()` parsing its connection string the way the
+	 * driver does (`new URL`), and `@/core/errors` as the real module so `instanceof` holds.
+	 */
 	function loadSetup(): SetupModule {
-		const { outputText } = ts.transpileModule(DB_SETUP_TS, {
-			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-		});
-		const stubs: Record<string, unknown> = {
+		return runGenerated(DB_SETUP_TS, {
 			"@neondatabase/serverless": { neon: (url: string) => new URL(url) },
 			"drizzle-orm/neon-http": { drizzle: (client: URL) => client },
 			"./schema": {},
-		};
-		const cjs = { exports: {} };
-		new Function("require", "module", "exports", outputText)(
-			(id: string) => stubs[id],
-			cjs,
-			cjs.exports,
-		);
-		return cjs.exports as SetupModule;
+			"@/core/errors": coreErrors,
+		}) as SetupModule;
 	}
+
+	it("throws an InvariantError from getDb() before initDatabase()", () => {
+		const setup = loadSetup();
+
+		expect(() => setup.getDb()).toThrow(coreErrors.InvariantError);
+		expect(() => setup.getDb()).toThrow(
+			new coreErrors.InvariantError("Database not initialized — call initDatabase() first."),
+		);
+	});
 
 	it.each([
 		["a password with /", { username: "neondb_owner", password: "pa/ss" }],
@@ -158,5 +178,48 @@ describe("DB_SETUP_TS", () => {
 		expect(url.hostname).toBe("ep-cool-name.eu-central-1.aws.neon.tech");
 		expect(decodeURIComponent(url.username)).toBe(credentials.username);
 		expect(decodeURIComponent(url.password)).toBe(credentials.password);
+	});
+});
+
+describe("DB_ERRORS_TS", () => {
+	const { isUniqueViolation } = runGenerated(DB_ERRORS_TS, {}) as {
+		isUniqueViolation(error: unknown): boolean;
+	};
+	const pgError = (code: string) => Object.assign(new Error("dup"), { code });
+
+	it.each([
+		[
+			"an Error caused by a 23505 Error",
+			new Error("Failed query", { cause: pgError("23505") }),
+			true,
+		],
+		[
+			"an Error caused by a 23503 Error",
+			new Error("Failed query", { cause: pgError("23503") }),
+			false,
+		],
+		["an Error without a cause", new Error("x"), false],
+		["a non-Error with a 23505 cause", { cause: { code: "23505" } }, false],
+		["an Error whose cause is not an Error", new Error("x", { cause: { code: "23505" } }), false],
+		["the string 23505", "23505", false],
+		["null", null, false],
+	])("answers %s with %s", (_, error, expected) => {
+		expect(isUniqueViolation(error)).toBe(expected);
+	});
+});
+
+describe("DB_SOURCE_FILES", () => {
+	it("has init-project --with-db write DB_ERRORS_TS to src/db/errors.ts", () => {
+		expect(DB_SOURCE_FILES).toContainEqual(["src/db/errors.ts", DB_ERRORS_TS]);
+	});
+
+	it("writes DB_SETUP_TS to src/db/setup.ts", () => {
+		expect(DB_SOURCE_FILES).toContainEqual(["src/db/setup.ts", DB_SETUP_TS]);
+	});
+
+	it("re-exports no error class from src/db/index.ts", () => {
+		const index = DB_SOURCE_FILES.find(([file]) => file === "src/db/index.ts");
+
+		expect(index?.[1]).toBe('export { type DbConfig, getDb, initDatabase } from "./setup";\n');
 	});
 });
