@@ -13,7 +13,15 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -87,4 +95,57 @@ describe("no-then-chains plugin", () => {
 			]);
 		},
 	);
+});
+
+// Grit cannot match comments, so `@ts-ignore` is banned by Biome's own rule, and
+// `as any` by `noExplicitAny`, which made a plugin for it redundant.
+describe("built-in bans", () => {
+	it("rejects @ts-ignore as an error, not a warning", () => {
+		const source = `// @ts-ignore
+export const probe: number = "x";
+`;
+		expect(diagnostics("src/probe.ts", source, "lint/suspicious/noTsIgnore")).toEqual([
+			{ severity: "error", message: expect.any(String) },
+		]);
+	});
+
+	it("rejects an as-any cast", () => {
+		const source = `export const x = 1 as any;
+`;
+		expect(diagnostics("src/probe.ts", source, "lint/suspicious/noExplicitAny")).toEqual([
+			{ severity: "error", message: expect.any(String) },
+		]);
+	});
+});
+
+describe("plugin configuration", () => {
+	const config = JSON.parse(readFileSync(join(ROOT, "biome.json"), "utf8")) as {
+		plugins?: string[];
+		overrides?: { includes?: string[]; plugins?: string[] }[];
+		linter: { rules: { suspicious: Record<string, unknown> } };
+	};
+
+	it("ships only the two plugins that report", () => {
+		expect(readdirSync(join(ROOT, ".biome-plugins")).sort()).toEqual([
+			"no-raw-throw.grit",
+			"no-then-chains.grit",
+		]);
+	});
+
+	it("applies no-then-chains everywhere", () => {
+		expect(config.plugins).toEqual(["./.biome-plugins/no-then-chains.grit"]);
+	});
+
+	it("applies no-raw-throw only to src/ outside tests", () => {
+		expect(config.overrides?.filter((o) => o.plugins)).toEqual([
+			{
+				includes: ["src/**", "!**/*.test.ts", "!**/*.test.tsx"],
+				plugins: ["./.biome-plugins/no-raw-throw.grit"],
+			},
+		]);
+	});
+
+	it("sets noTsIgnore to error in the config itself", () => {
+		expect(config.linter.rules.suspicious.noTsIgnore).toBe("error");
+	});
 });
