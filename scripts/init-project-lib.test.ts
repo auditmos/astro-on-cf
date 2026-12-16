@@ -261,4 +261,19 @@ ${after}`,
 			result: "merged",
 		});
 	});
+
+	it("changes nothing and reports skipped when applied to its own result", () => {
+		const once = addKnipEntries(knipJsonc, DB_KNIP_ENTRIES).content;
+
+		expect(addKnipEntries(once, DB_KNIP_ENTRIES)).toEqual({ content: once, result: "skipped" });
+	});
+
+	it("appends only the entries the array lacks", () => {
+		const content = '{\n\t"entry": ["src/db/errors.ts", "a.ts"]\n}\n';
+
+		expect(addKnipEntries(content, DB_KNIP_ENTRIES)).toEqual({
+			content: '{\n\t"entry": ["src/db/errors.ts", "a.ts", "src/db/index.ts"]\n}\n',
+			result: "merged",
+		});
+	});
 });
