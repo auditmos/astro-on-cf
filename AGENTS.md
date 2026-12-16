@@ -107,7 +107,7 @@ Run manually before declaring done:
 - Path alias `@` resolves to `src/`
 - `src/pages/**` excluded from test discovery — extract endpoint logic into a `src/<domain>/` module and test that instead. `src/health/` and `src/pages/api/health.ts` are the shipped example of the split
 - **Test only the module's public boundary** (exported functions), not internals — see `.claude/rules/deep-modules.md`
-- **Pure functions only** in unit tests. For code that touches fs / network / process, extract a pure helper and test it; cover the side-effecting orchestrator with a separate integration test (none ship by default)
+- **Pure functions only** in unit tests. For code that touches fs / network / process, extract a pure helper and test it; cover the side-effecting orchestrator with a separate integration test (`scripts/init-project.test.ts` runs `scripts/init-project.ts` in a scratch copy)
 - Reference: `scripts/init-project-lib.test.ts` shows the convention — `describe` per exported function, `it.each` for parametric cases
 </important>
 

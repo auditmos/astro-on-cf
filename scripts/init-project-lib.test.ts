@@ -10,18 +10,24 @@
  *   - Vitest globals are enabled in vitest.config.ts, so no imports
  *     for `describe` / `it` / `expect`.
  *   - Pure functions only. Side-effect orchestration is tested via
- *     integration tests (none yet) — never by reaching into a script's
- *     `main()` and mocking fs.
+ *     integration tests (`init-project.test.ts` runs init-project.ts in a
+ *     scratch copy) — never by reaching into a script's `main()` and
+ *     mocking fs.
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import ts from "typescript";
 import * as coreErrors from "@/core/errors";
 import {
+	addKnipEntries,
 	DB_ERRORS_TS,
+	DB_KNIP_ENTRIES,
 	DB_SETUP_TS,
 	DB_SOURCE_FILES,
 	isValidProjectName,
 	missingWranglerEnvs,
+	ORIGINAL_WORKER_NAME,
 	RENAME_TARGETS,
 	stripJsonc,
 	symbolFor,
@@ -112,6 +118,7 @@ describe("symbolFor", () => {
 	it("maps success states to a checkmark", () => {
 		expect(symbolFor("renamed")).toBe("✓");
 		expect(symbolFor("copied")).toBe("✓");
+		expect(symbolFor("merged")).toBe("✓");
 	});
 
 	it("maps skipped to a neutral dot", () => {
@@ -121,6 +128,7 @@ describe("symbolFor", () => {
 	it("maps everything else to a failure mark", () => {
 		expect(symbolFor("missing")).toBe("✗");
 		expect(symbolFor("no-template")).toBe("✗");
+		expect(symbolFor("unrecognised")).toBe("✗");
 	});
 });
 
@@ -222,4 +230,133 @@ describe("DB_SOURCE_FILES", () => {
 
 		expect(index?.[1]).toBe('export { type DbConfig, getDb, initDatabase } from "./setup";\n');
 	});
+});
+
+describe("DB_KNIP_ENTRIES", () => {
+	it("names files init-project --with-db writes", () => {
+		const written = DB_SOURCE_FILES.map(([file]) => file);
+
+		expect(DB_KNIP_ENTRIES).toEqual(["src/db/index.ts", "src/db/errors.ts"]);
+		for (const entry of DB_KNIP_ENTRIES) expect(written).toContain(entry);
+	});
+});
+
+/**
+ * These tests ship with every project init-project makes, and there it has edited
+ * knip.jsonc (or the owner has since). It renames package.json in every one of
+ * them, so only the template still holds the knip.jsonc they are about.
+ */
+const IS_TEMPLATE =
+	(
+		JSON.parse(readFileSync(resolve(import.meta.dirname, "../package.json"), "utf8")) as {
+			name?: string;
+		}
+	).name === ORIGINAL_WORKER_NAME;
+
+describe.runIf(IS_TEMPLATE)("addKnipEntries on this repository's knip.jsonc", () => {
+	const knipJsonc = readFileSync(resolve(import.meta.dirname, "../knip.jsonc"), "utf8");
+	const entryStart = knipJsonc.indexOf('\t"entry"');
+	const entryLine = knipJsonc.slice(entryStart, knipJsonc.indexOf("\n", entryStart) + 1);
+	const [before = "", after = ""] = knipJsonc.split(entryLine);
+
+	it("appends the entries to this repository's knip.jsonc and changes no other line", () => {
+		expect(entryLine).toBe(
+			'\t"entry": ["src/pages/**/*.{astro,ts}", "scripts/*.ts", "taze.config.ts"],\n',
+		);
+		expect(after).toContain("// Consumed through CSS");
+
+		expect(addKnipEntries(knipJsonc, DB_KNIP_ENTRIES)).toEqual({
+			content: `${before}\t"entry": ["src/pages/**/*.{astro,ts}", "scripts/*.ts", "taze.config.ts", "src/db/index.ts", "src/db/errors.ts"],\n${after}`,
+			result: "merged",
+		});
+	});
+
+	it("changes nothing and reports skipped when applied to its own result", () => {
+		const once = addKnipEntries(knipJsonc, DB_KNIP_ENTRIES).content;
+
+		expect(addKnipEntries(once, DB_KNIP_ENTRIES)).toEqual({ content: once, result: "skipped" });
+	});
+});
+
+describe("addKnipEntries", () => {
+	it("appends only the entries the array lacks", () => {
+		const content = '{\n\t"entry": ["src/db/errors.ts", "a.ts"]\n}\n';
+
+		expect(addKnipEntries(content, DB_KNIP_ENTRIES)).toEqual({
+			content: '{\n\t"entry": ["src/db/errors.ts", "a.ts", "src/db/index.ts"]\n}\n',
+			result: "merged",
+		});
+	});
+
+	it.each([
+		["empty text", ""],
+		["an empty object", "{}\n"],
+		["no entry key", '{\n\t"project": ["src/**/*.ts"]\n}\n'],
+		["a string entry", '{\n\t"entry": "src/index.ts"\n}\n'],
+		["an entry only inside workspaces", '{\n\t"workspaces": { ".": { "entry": ["a.ts"] } }\n}\n'],
+		["entry only as a value", '{\n\t"ignore": ["entry"],\n\t"x": "entry"\n}\n'],
+		["entry only in a comment", '// "entry": ["a.ts"]\n{\n\t"x": 1\n}\n'],
+		["entry only inside a string", '{\n\t"x": "\\"entry\\": [\\"a.ts\\"]"\n}\n'],
+		["a comment inside the array", '{\n\t"entry": [\n\t\t"a.ts", // why\n\t\t"b.ts"\n\t]\n}\n'],
+		["a non-string item", '{\n\t"entry": ["a.ts", 1]\n}\n'],
+		["a trailing comma", '{\n\t"entry": ["a.ts",]\n}\n'],
+		["an unterminated array", '{\n\t"entry": ["a.ts"'],
+	])("returns text with %s unchanged as unrecognised", (_, content) => {
+		expect(addKnipEntries(content, DB_KNIP_ENTRIES)).toEqual({ content, result: "unrecognised" });
+	});
+
+	it.each([
+		[
+			"an empty array",
+			'{\n\t"entry": []\n}\n',
+			'{\n\t"entry": ["src/db/index.ts", "src/db/errors.ts"]\n}\n',
+		],
+		[
+			"the last key, after nested objects",
+			'{\n\t"workspaces": { ".": { "entry": ["w.ts"] } },\n\t"entry": ["a.ts"]\n}\n',
+			'{\n\t"workspaces": { ".": { "entry": ["w.ts"] } },\n\t"entry": ["a.ts", "src/db/index.ts", "src/db/errors.ts"]\n}\n',
+		],
+		[
+			"comments around the key",
+			'{\n\t// entry points\n\t"entry" /* a */ : /* b */ ["a.ts"]\n}\n',
+			'{\n\t// entry points\n\t"entry" /* a */ : /* b */ ["a.ts", "src/db/index.ts", "src/db/errors.ts"]\n}\n',
+		],
+		[
+			"an empty array on several lines",
+			'{\n\t"entry": [\n\t]\n}\n',
+			'{\n\t"entry": ["src/db/index.ts", "src/db/errors.ts"]\n}\n',
+		],
+		[
+			"items on lines of their own",
+			'{\n\t"entry": [\n\t\t"a.ts",\n\t\t"b.ts"\n\t],\n\t"x": 1\n}\n',
+			'{\n\t"entry": [\n\t\t"a.ts",\n\t\t"b.ts",\n\t\t"src/db/index.ts",\n\t\t"src/db/errors.ts"\n\t],\n\t"x": 1\n}\n',
+		],
+		[
+			"two items on the last line of a multi-line array",
+			'{\n\t"entry": [\n\t\t"a.ts", "b.ts"\n\t]\n}\n',
+			'{\n\t"entry": [\n\t\t"a.ts", "b.ts",\n\t\t"src/db/index.ts",\n\t\t"src/db/errors.ts"\n\t]\n}\n',
+		],
+		[
+			"a multi-line array indented with spaces",
+			'{\n  "entry": [\n    "a.ts"\n  ]\n}\n',
+			'{\n  "entry": [\n    "a.ts",\n    "src/db/index.ts",\n    "src/db/errors.ts"\n  ]\n}\n',
+		],
+		[
+			"a multi-line array with CRLF line ends",
+			'{\r\n\t"entry": [\r\n\t\t"a.ts"\r\n\t]\r\n}\r\n',
+			'{\r\n\t"entry": [\r\n\t\t"a.ts",\r\n\t\t"src/db/index.ts",\r\n\t\t"src/db/errors.ts"\r\n\t]\r\n}\r\n',
+		],
+	])(
+		"edits the entry array in %s, keeping its layout, and skips its own result",
+		(_, content, expected) => {
+			expect(addKnipEntries(content, DB_KNIP_ENTRIES)).toEqual({
+				content: expected,
+				result: "merged",
+			});
+			expect(addKnipEntries(expected, DB_KNIP_ENTRIES)).toEqual({
+				content: expected,
+				result: "skipped",
+			});
+		},
+	);
 });

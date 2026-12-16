@@ -7,7 +7,12 @@
  * in init-project.ts.
  */
 
-import type { FanoutResult, RenameResult, RenameTarget } from "./init-project-types";
+import type {
+	FanoutResult,
+	KnipEntriesResult,
+	RenameResult,
+	RenameTarget,
+} from "./init-project-types";
 
 /** The template's own name, carried by every file listed in RENAME_TARGETS. */
 export const ORIGINAL_WORKER_NAME = "astro-on-cf";
@@ -49,6 +54,10 @@ function endOfString(content: string, openQuote: number): number {
 	return index;
 }
 
+function isCommentStart(content: string, index: number): boolean {
+	return content[index] === "/" && (content[index + 1] === "/" || content[index + 1] === "*");
+}
+
 /** Index just past the comment starting at `start`, for either comment style. */
 function endOfComment(content: string, start: number): number {
 	if (content[start + 1] === "/") {
@@ -73,7 +82,7 @@ export function stripJsonc(content: string): string {
 			continue;
 		}
 
-		if (char === "/" && (content[index + 1] === "/" || content[index + 1] === "*")) {
+		if (isCommentStart(content, index)) {
 			index = endOfComment(content, index);
 			continue;
 		}
@@ -110,8 +119,8 @@ export function missingWranglerEnvs(
 /**
  * UX symbol for a step result. Consistent across the script output.
  */
-export function symbolFor(result: RenameResult | FanoutResult): string {
-	if (result === "renamed" || result === "copied") return "✓";
+export function symbolFor(result: RenameResult | FanoutResult | KnipEntriesResult): string {
+	if (result === "renamed" || result === "copied" || result === "merged") return "✓";
 	if (result === "skipped") return "·";
 	return "✗";
 }
@@ -173,3 +182,130 @@ export {};
 	],
 	["src/db/index.ts", `export { type DbConfig, getDb, initDatabase } from "./setup";\n`],
 ];
+
+/**
+ * knip entry points for the files `--with-db` writes. Nothing imports `src/db/`
+ * until the project uses it, so without them knip reports the data layer and its
+ * dependencies as unused. Entries, not ignores: knip still reports any other file
+ * under `src/db/` that nothing imports.
+ */
+export const DB_KNIP_ENTRIES = ["src/db/index.ts", "src/db/errors.ts"] as const;
+
+/** Index of the value of the root object's `key`, or -1 when the root object has no such key. */
+function rootValueOf(content: string, key: string): number {
+	const quoted = JSON.stringify(key);
+	let depth = 0;
+	let index = 0;
+	while (index < content.length) {
+		const char = content[index] as string;
+		if (char === '"') {
+			const end = endOfString(content, index);
+			const colon = skipTrivia(content, end);
+			if (depth === 1 && content[colon] === ":" && content.slice(index, end) === quoted) {
+				return skipTrivia(content, colon + 1);
+			}
+			index = end;
+			continue;
+		}
+		if (isCommentStart(content, index)) {
+			index = endOfComment(content, index);
+			continue;
+		}
+		if (char === "{" || char === "[") depth += 1;
+		if (char === "}" || char === "]") depth -= 1;
+		index += 1;
+	}
+	return -1;
+}
+
+/** Index of the first character at or after `from` that is neither whitespace nor a comment. */
+function skipTrivia(content: string, from: number): number {
+	let index = from;
+	while (index < content.length) {
+		if (isCommentStart(content, index)) index = endOfComment(content, index);
+		else if (/\s/.test(content[index] as string)) index += 1;
+		else break;
+	}
+	return index;
+}
+
+function skipSpace(content: string, from: number): number {
+	let index = from;
+	while (index < content.length && /\s/.test(content[index] as string)) index += 1;
+	return index;
+}
+
+type StringArray = {
+	/** The string literals as written. */
+	items: string[];
+	/** Index of the first character of the last item, -1 when there is none. */
+	lastStart: number;
+	/** Index just past the closing bracket. */
+	end: number;
+};
+
+/**
+ * The array of strings opening at `open`. Undefined for anything else in it (a
+ * comment, a non-string, a trailing comma): rewriting such an array would lose or
+ * misread it.
+ */
+function stringItems(content: string, open: number): StringArray | undefined {
+	const items: string[] = [];
+	let lastStart = -1;
+	let index = skipSpace(content, open + 1);
+	if (content[index] === "]") return { items, lastStart, end: index + 1 };
+	while (content[index] === '"') {
+		const end = endOfString(content, index);
+		items.push(content.slice(index, end));
+		lastStart = index;
+		index = skipSpace(content, end);
+		if (content[index] === "]") return { items, lastStart, end: index + 1 };
+		if (content[index] !== ",") return undefined;
+		index = skipSpace(content, index + 1);
+	}
+	return undefined;
+}
+
+/** `content` with `missing` appended to the array at `open`, which keeps its layout. */
+function appendItems(
+	content: string,
+	open: number,
+	array: StringArray,
+	missing: readonly string[],
+): string {
+	const last = array.items[array.items.length - 1];
+	if (last === undefined || !content.slice(open, array.end).includes("\n")) {
+		const items = [...array.items, ...missing].join(", ");
+		return `${content.slice(0, open)}[${items}]${content.slice(array.end)}`;
+	}
+	const lineStart = content.lastIndexOf("\n", array.lastStart) + 1;
+	const indent = /^[ \t]*/.exec(content.slice(lineStart, array.lastStart))?.[0] ?? "";
+	const newline = content.includes("\r\n") ? "\r\n" : "\n";
+	const lastEnd = array.lastStart + last.length;
+	const added = missing.map((item) => `,${newline}${indent}${item}`).join("");
+	return `${content.slice(0, lastEnd)}${added}${content.slice(lastEnd)}`;
+}
+
+/**
+ * Append `entries` missing from the root `"entry": [ … ]` array of a knip.jsonc,
+ * editing its text so every other line, comments included, stays as it is. The
+ * array keeps its layout: on one line it stays there, and with items on lines of
+ * their own the new ones get lines of their own. How biome would lay it out is
+ * init-project's to ask biome. Text without such an array of strings comes back
+ * unchanged as "unrecognised".
+ */
+export function addKnipEntries(
+	content: string,
+	entries: readonly string[],
+): { content: string; result: KnipEntriesResult } {
+	const open = rootValueOf(content, "entry");
+	const array = content[open] === "[" ? stringItems(content, open) : undefined;
+	if (!array) return { content, result: "unrecognised" };
+
+	const missing = entries
+		.map((entry) => JSON.stringify(entry))
+		.filter((entry) => !array.items.includes(entry));
+	if (missing.length === 0) return { content, result: "skipped" };
+
+	return { content: appendItems(content, open, array, missing), result: "merged" };
+}
