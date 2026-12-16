@@ -6,7 +6,8 @@
  * 2. Rename root package.json + wrangler.jsonc (skip if already renamed).
  * 3. Warn if wrangler.jsonc lacks env.staging / env.production blocks.
  * 4. Fan out *.example templates into per-environment files (skip if exists).
- * 5. With --with-db: scaffold Drizzle/Neon data layer (configs, src/db/, db:* scripts).
+ * 5. With --with-db: scaffold Drizzle/Neon data layer (configs, src/db/, its knip.jsonc
+ *    entries, db:* scripts).
  * 6. Print a next-steps checklist.
  */
 
@@ -15,6 +16,8 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
+	addKnipEntries,
+	DB_KNIP_ENTRIES,
 	DB_SOURCE_FILES,
 	isValidProjectName,
 	missingWranglerEnvs,
@@ -22,7 +25,12 @@ import {
 	stripJsonc,
 	symbolFor,
 } from "./init-project-lib";
-import type { FanoutResult, RenameResult, RenameTarget } from "./init-project-types";
+import type {
+	FanoutResult,
+	KnipEntriesResult,
+	RenameResult,
+	RenameTarget,
+} from "./init-project-types";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WITH_DB_FLAG = "--with-db";
@@ -37,6 +45,7 @@ const ENV_TEMPLATES: EnvTemplate[] = [
 ];
 
 const WRANGLER_FILES = ["wrangler.jsonc"];
+const KNIP_CONFIG = "knip.jsonc";
 const REQUIRED_WRANGLER_ENVS = ["dev", "staging", "production"];
 
 const DB_SCRIPTS = {
@@ -225,6 +234,15 @@ function mergePackageDeps(
 	return "merged";
 }
 
+/** An unrecognised knip.jsonc is left as it is: the caller reports it. */
+function mergeKnipEntries(file: string): KnipEntriesResult | "missing" {
+	const target = abs(file);
+	if (!fs.existsSync(target)) return "missing";
+	const { content, result } = addKnipEntries(fs.readFileSync(target, "utf-8"), DB_KNIP_ENTRIES);
+	if (result === "merged") fs.writeFileSync(target, content, "utf-8");
+	return result;
+}
+
 // ── steps ────────────────────────────────────────────────────────────
 
 function stepRename(name: string): void {
@@ -270,6 +288,13 @@ function stepScaffoldDb(): void {
 	for (const [rel, body] of files) {
 		const result = ensureFile(rel, body);
 		console.log(`      ${result === "created" ? "✓" : "·"} ${rel} (${result})`);
+	}
+
+	const knip = mergeKnipEntries(KNIP_CONFIG);
+	console.log(`      ${symbolFor(knip)} ${KNIP_CONFIG} (${knip})`);
+	if (knip !== "merged" && knip !== "skipped") {
+		const entries = DB_KNIP_ENTRIES.map((entry) => `"${entry}"`).join(" and ");
+		console.log(`        add ${entries} to its "entry" array by hand`);
 	}
 
 	for (const target of [
