@@ -7,15 +7,19 @@
  * expectation would pass forever. See issue #20.
  */
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildLlmsTxt, type IndexFile, type LlmsTxtInput } from "./llms-txt-lib";
 
-/** The agent-facing project doc, and the trees whose contents the index links. */
+/**
+ * The agent-facing project doc, and the trees whose contents the index links.
+ * A tree may be absent (a clone that drops agents or commands); it is skipped.
+ */
 const PROJECT_DOC = "AGENTS.md";
 const TREES = [".claude/rules", ".claude/agents", ".claude/commands"];
 
 function markdownFiles(dir: string, prefix: string): string[] {
+	if (!existsSync(dir)) return [];
 	return readdirSync(dir, { withFileTypes: true })
 		.flatMap((entry) => {
 			const path = `${prefix}/${entry.name}`;

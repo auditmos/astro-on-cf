@@ -21,14 +21,3 @@
 ### frontend
 - [Astro](.claude/rules/frontend/astro.md): Pages, layouts, components, Server vs client, Loading on demand, API endpoints, Cloudflare runtime access (Astro v6 + `@astrojs/cloudflare` v13), Data fetching, Content collections (when adding markdown), Generated files — never edit
 - [Tailwind CSS v4](.claude/rules/frontend/tailwind-v4.md): Setup in this template, Customizing the theme, Custom utilities, Variants & states, Don't
-
-## Agents
-
-- [dd-i](.claude/agents/dd-i.md): Use this agent when the user wants to implement a feature or system from an existing design document, implementation plan, or specification file — a detailed doc that has to become code across multiple files.
-- [dd-w](.claude/agents/dd-w.md): Use this agent when the user requests design documentation, architecture documents, technical specifications, system design writeups, or implementation guides that should be persisted as a markdown file — from high-level overviews to detailed implementation plans.
-- [mvp-e](.claude/agents/mvp-e.md): MVP development advisor.
-
-## Commands
-
-- [implement](.claude/commands/implement.md): Use dd-i agent and implement design doc: $ARGUMENTS
-- [verify-dd](.claude/commands/verify-dd.md): Review all design docs in /docs for implementation readiness.

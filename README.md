@@ -181,9 +181,8 @@ This template is set up for agent-assisted development:
 
 - `CLAUDE.md` → symlink to `AGENTS.md` — project-wide agent guide.
 - `.claude/rules/` — topic rules (`general.md`, `deep-modules.md`, `error-handling.md`, `atomic-imports.md`, `cloudflare-deployment.md`, plus `frontend/{astro,tailwind-v4}.md` and `api/astro-endpoints.md`) that load in every session.
-- `.claude/agents/` — `dd-w` (design-doc writer), `dd-i` (design-doc implementer), `mvp-e` (MVP enforcer).
 - `/docs` — single source of truth for business requirements / design docs.
-- `llms.txt` — the agent index, **generated** from the two above by `pnpm gen:llms-txt`. `public/llms.txt` symlinks to it so a deployed clone serves it at `/llms.txt`; there is no second copy to keep in sync. A drift test fails if the committed file falls behind the tree.
+- `llms.txt` — the agent index, **generated** from `AGENTS.md` and `.claude/rules/` by `pnpm gen:llms-txt`. `public/llms.txt` symlinks to it so a deployed clone serves it at `/llms.txt`; there is no second copy to keep in sync. A drift test fails if the committed file falls behind the tree.
 
 ## Learn More
 
