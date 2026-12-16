@@ -118,7 +118,10 @@ function describe(thrown: unknown, env: object) {
 	}
 	const stack = attempt(() => thrown.stack, undefined);
 	return {
-		name: text(() => thrown.name),
+		name: redact(
+			text(() => thrown.name),
+			secrets,
+		),
 		message: redact(
 			text(() => thrown.message),
 			secrets,
@@ -145,13 +148,19 @@ function attempt<T>(read: () => T, fallback: T): T {
 	}
 }
 
-/** Secret values long enough to redact safely, longest first so a value inside another cannot leak its rest. */
+/**
+ * Each secret value long enough to redact safely, as written and as
+ * `encodeURIComponent` puts it into the generated connection URL (`DB_SETUP_TS`);
+ * only as written when that throws (a lone surrogate). Longest first, so a form
+ * inside another cannot leak its rest.
+ */
 function secretsIn(env: object): string[] {
-	return SECRET_ENV_NAMES.map((name): unknown => Reflect.get(env, name))
+	const forms = SECRET_ENV_NAMES.map((name): unknown => Reflect.get(env, name))
 		.filter(
 			(value): value is string => typeof value === "string" && value.length >= MIN_SECRET_LENGTH,
 		)
-		.sort((a, b) => b.length - a.length);
+		.flatMap((value) => [value, attempt(() => encodeURIComponent(value), value)]);
+	return [...new Set(forms)].sort((a, b) => b.length - a.length);
 }
 
 function redact(text: string, secrets: readonly string[]): string {
