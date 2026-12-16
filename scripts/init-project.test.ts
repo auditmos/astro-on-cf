@@ -4,14 +4,23 @@
  * Runs the real script with tsx in a scratch copy, never in this repository: it
  * rewrites package.json and knip.jsonc beside it. Both are fixtures, not copies:
  * these tests ship with every project init-project makes, whose own files it has
- * edited. The other steps report the files they lack and carry on.
+ * edited. biome.json, .biome-plugins and a link to node_modules let the script
+ * run the project's biome. The other steps report the files they lack and carry on.
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { addKnipEntries, DB_KNIP_ENTRIES } from "./init-project-lib";
+import { addKnipEntries, DB_KNIP_ENTRIES, stripJsonc } from "./init-project-lib";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const TSX = join(ROOT, "node_modules/.bin/tsx");
@@ -39,6 +48,10 @@ beforeEach(() => {
 	for (const file of ["init-project.ts", "init-project-lib.ts", "init-project-types.ts"]) {
 		cpSync(join(ROOT, "scripts", file), join(sandbox, "scripts", file));
 	}
+	cpSync(join(ROOT, "biome.json"), join(sandbox, "biome.json"));
+	cpSync(join(ROOT, ".biome-plugins"), join(sandbox, ".biome-plugins"), { recursive: true });
+	// rmSync removes the link, never what it points at.
+	symlinkSync(join(ROOT, "node_modules"), join(sandbox, "node_modules"));
 	writeFileSync(join(sandbox, "package.json"), PACKAGE_JSON);
 	writeFileSync(join(sandbox, "knip.jsonc"), KNIP_JSONC);
 });
@@ -82,14 +95,42 @@ function dbScripts(): string[] {
 	return Object.keys(pkg.scripts).filter((name) => name.startsWith("db:"));
 }
 
+/** `text` as this project's biome formats a knip.jsonc. */
+function biomeFormat(text: string): string {
+	const run = spawnSync(BIOME, ["format", "--stdin-file-path=knip.jsonc"], {
+		cwd: ROOT,
+		input: text,
+		encoding: "utf8",
+		timeout: 30_000,
+		killSignal: "SIGKILL",
+	});
+	expect(run.status, run.stderr).toBe(0);
+	return run.stdout;
+}
+
+function entriesOf(knip: string): unknown {
+	return (JSON.parse(stripJsonc(knip)) as { entry: unknown }).entry;
+}
+
 describe("init-project --with-db", { timeout: 30_000 }, () => {
 	it("adds the data layer's entries to knip.jsonc", async () => {
 		const run = await initProject(["--with-db"], ["my-app"]);
 
 		expect(run.status, run.stderr).toBe(0);
 		expect(run.stdout).toContain("✓ knip.jsonc (merged)");
-		expect(read("knip.jsonc")).toBe(addKnipEntries(KNIP_JSONC, DB_KNIP_ENTRIES).content);
-		expect(read("knip.jsonc")).toContain('\t\t"src/db/index.ts",\n\t\t"src/db/errors.ts"\n');
+		expect(read("knip.jsonc")).toBe(
+			KNIP_JSONC.replace(
+				'\t"entry": ["src/pages/**/*.{astro,ts}", "scripts/*.ts", "taze.config.ts"],\n',
+				`\t"entry": [
+		"src/pages/**/*.{astro,ts}",
+		"scripts/*.ts",
+		"taze.config.ts",
+		"src/db/index.ts",
+		"src/db/errors.ts"
+	],
+`,
+			),
+		);
 	});
 
 	it("skips knip.jsonc, like every step already applied, when re-run", async () => {
@@ -126,6 +167,73 @@ describe("init-project --with-db", { timeout: 30_000 }, () => {
 	);
 });
 
+describe("init-project --with-db lays knip.jsonc out as biome does", { timeout: 30_000 }, () => {
+	// A project's `pnpm lint` fails on a knip.jsonc its biome would rewrite, so a file
+	// biome leaves as it is must still be one after the edit.
+	const c = (n: number) => "c".repeat(n);
+	const entry = (items: string) => `{\n\t"entry": [${items}],\n\t"x": 1\n}\n`;
+
+	it.each([
+		["the template's knip.jsonc", KNIP_JSONC],
+		["a line of exactly 100 columns", entry(`"${"x".repeat(45)}"`)],
+		["a line of 101 columns", entry(`"${"x".repeat(46)}"`)],
+		["the last key", '{\n\t"x": 1,\n\t"entry": ["a.ts"]\n}\n'],
+		["a short // comment after the comma", `{\n\t"entry": ["a.ts"], // ${c(30)}\n\t"x": 1\n}\n`],
+		["a long // comment after the comma", `{\n\t"entry": ["a.ts"], // ${c(60)}\n\t"x": 1\n}\n`],
+		["a long // comment after the last key", `{\n\t"x": 1,\n\t"entry": ["a.ts"] // ${c(60)}\n}\n`],
+		["a block comment before the comma", `{\n\t"entry": ["a.ts"] /* ${c(60)} */,\n\t"x": 1\n}\n`],
+		["a block comment before the key", `{\n\t/* ${c(60)} */ "entry": ["a.ts"],\n\t"x": 1\n}\n`],
+		["a block comment before the array", `{\n\t"entry": /* ${c(60)} */ ["a.ts"],\n\t"x": 1\n}\n`],
+		[
+			"a 90-character // line above the key",
+			`{\n\t// ${c(87)}\n\t"entry": ["a.ts"],\n\t"x": 1\n}\n`,
+		],
+		[
+			"items on lines of their own, then a // comment",
+			`{\n\t"entry": [\n\t\t"${"a".repeat(50)}",\n\t\t"${"b".repeat(50)}"\n\t], // ${c(60)}\n\t"x": 1\n}\n`,
+		],
+		["an item of 22 wide characters (99 columns)", entry(`"${"漢".repeat(22)}"`)],
+		["an item of 25 wide characters", entry(`"${"漢".repeat(25)}"`)],
+		["an item of 25 emoji", entry(`"${"😀".repeat(25)}"`)],
+		[
+			"items with a blank line between them",
+			`{\n\t"entry": [\n\t\t"${"a".repeat(60)}",\n\n\t\t"${"b".repeat(60)}"\n\t],\n\t"x": 1\n}\n`,
+		],
+	])("for %s", async (_, knip) => {
+		expect(biomeFormat(knip)).toBe(knip);
+		writeFileSync(join(sandbox, "knip.jsonc"), knip);
+
+		const run = await initProject(["--with-db"], ["my-app"]);
+
+		expect(run.status, run.stderr).toBe(0);
+		expect(run.stdout).toContain("✓ knip.jsonc (merged)");
+		const edited = read("knip.jsonc");
+		expect(entriesOf(edited)).toEqual([...(entriesOf(knip) as string[]), ...DB_KNIP_ENTRIES]);
+		expect(biomeFormat(edited)).toBe(edited);
+	});
+
+	it("leaves the layout to the edit itself when biome would rewrite the file anyway", async () => {
+		const knip = '{\n  "entry": ["a.ts"],\n  "x": 1\n}\n';
+		expect(biomeFormat(knip)).not.toBe(knip);
+		writeFileSync(join(sandbox, "knip.jsonc"), knip);
+
+		const run = await initProject(["--with-db"], ["my-app"]);
+
+		expect(run.status, run.stderr).toBe(0);
+		expect(read("knip.jsonc")).toBe(addKnipEntries(knip, DB_KNIP_ENTRIES).content);
+	});
+
+	it("leaves the layout to the edit itself when the project has no biome", async () => {
+		rmSync(join(sandbox, "node_modules"));
+
+		const run = await initProject(["--with-db"], ["my-app"]);
+
+		expect(run.status, run.stderr).toBe(0);
+		expect(run.stdout).toContain("✓ knip.jsonc (merged)");
+		expect(read("knip.jsonc")).toBe(addKnipEntries(KNIP_JSONC, DB_KNIP_ENTRIES).content);
+	});
+});
+
 describe("init-project without --with-db", { timeout: 30_000 }, () => {
 	it("leaves knip.jsonc unchanged", async () => {
 		const run = await initProject([], ["my-app", "n"]);
@@ -135,30 +243,5 @@ describe("init-project without --with-db", { timeout: 30_000 }, () => {
 		expect(run.stdout).not.toContain("knip.jsonc");
 		expect(dbScripts()).toEqual([]);
 		expect(read("knip.jsonc")).toBe(KNIP_JSONC);
-	});
-});
-
-describe("addKnipEntries output", () => {
-	// biome.json decides how the edited array is laid out: a scaffolded project's
-	// `pnpm lint` fails on a knip.jsonc its formatter would rewrite.
-	it.each([
-		["the template's knip.jsonc", KNIP_JSONC],
-		["a 100-column line", `{\n\t"entry": ["${"x".repeat(45)}"],\n\t"x": 1\n}\n`],
-		["a 101-column line", `{\n\t"entry": ["${"x".repeat(46)}"],\n\t"x": 1\n}\n`],
-		["a multi-line array that fits", '{\n\t"entry": [\n\t\t"a.ts"\n\t],\n\t"x": 1\n}\n'],
-		["the last key", '{\n\t"x": 1,\n\t"entry": ["a.ts"]\n}\n'],
-	])("for %s is what biome formats it to", (_, content) => {
-		const edited = addKnipEntries(content, DB_KNIP_ENTRIES).content;
-
-		const formatted = spawnSync(BIOME, ["format", "--stdin-file-path=knip.jsonc"], {
-			cwd: ROOT,
-			input: edited,
-			encoding: "utf8",
-			timeout: 30_000,
-			killSignal: "SIGKILL",
-		});
-
-		expect(formatted.status, formatted.stderr).toBe(0);
-		expect(formatted.stdout).toBe(edited);
 	});
 });

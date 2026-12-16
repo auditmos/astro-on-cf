@@ -11,6 +11,7 @@
  * 6. Print a next-steps checklist.
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
@@ -234,12 +235,37 @@ function mergePackageDeps(
 	return "merged";
 }
 
-/** An unrecognised knip.jsonc is left as it is: the caller reports it. */
+/** `text` as the project's own biome formats `file`, or undefined when that biome cannot run. */
+function biomeFormat(file: string, text: string): string | undefined {
+	const run = spawnSync(
+		abs("node_modules", ".bin", "biome"),
+		["format", `--stdin-file-path=${file}`],
+		{
+			cwd: ROOT,
+			input: text,
+			encoding: "utf-8",
+			timeout: 30_000,
+			killSignal: "SIGKILL",
+		},
+	);
+	return run.status === 0 ? run.stdout : undefined;
+}
+
+/**
+ * An unrecognised knip.jsonc is left as it is: the caller reports it. The edited
+ * array is laid out by biome, whose rules decide the project's `pnpm lint`, but
+ * only in a file biome already leaves as it is: elsewhere it would rewrite other
+ * lines too.
+ */
 function mergeKnipEntries(file: string): KnipEntriesResult | "missing" {
 	const target = abs(file);
 	if (!fs.existsSync(target)) return "missing";
-	const { content, result } = addKnipEntries(fs.readFileSync(target, "utf-8"), DB_KNIP_ENTRIES);
-	if (result === "merged") fs.writeFileSync(target, content, "utf-8");
+	const original = fs.readFileSync(target, "utf-8");
+	const { content, result } = addKnipEntries(original, DB_KNIP_ENTRIES);
+	if (result !== "merged") return result;
+	const formatted =
+		biomeFormat(file, original) === original ? biomeFormat(file, content) : undefined;
+	fs.writeFileSync(target, formatted ?? content, "utf-8");
 	return result;
 }
 
