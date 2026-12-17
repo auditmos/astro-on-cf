@@ -23,7 +23,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const BIOME = join(ROOT, "node_modules/.bin/biome");
@@ -60,14 +60,32 @@ function diagnostics(relPath: string, source: string, category: string) {
 		.map(({ severity, message }) => ({ severity, message }));
 }
 
-const RAW_THROW = `export function probe(): never {
-	throw new Error("boom");
+/** A probe whose one statement is `statement`; `cause` gives a rethrow something to throw. */
+const throwing = (statement: string) => `export function probe(cause: unknown): never {
+	${statement};
 }
 `;
 
+const RAW_THROW = throwing('throw new Error("boom")');
+
+// Every form contract point 9 names (2026-12-17), not only `throw new Error(msg)`.
 describe("no-raw-throw plugin", () => {
-	it("rejects a bare Error thrown in src/", () => {
-		expect(diagnostics("src/probe.ts", RAW_THROW, "plugin")).toEqual([
+	it.each([
+		'throw new Error("boom")',
+		"throw new Error()",
+		"throw new Error",
+		'throw new Error("boom", { cause })',
+		'throw Error("boom")',
+		"throw Error()",
+		'throw new TypeError("boom")',
+		'throw new RangeError("boom")',
+		'throw new SyntaxError("boom")',
+		'throw new ReferenceError("boom")',
+		'throw new EvalError("boom")',
+		'throw new URIError("boom")',
+		'throw new AggregateError([cause], "boom")',
+	])("rejects `%s` in src/", (statement) => {
+		expect(diagnostics("src/probe.ts", throwing(statement), "plugin")).toEqual([
 			{
 				severity: "error",
 				message: expect.stringMatching(/^Throw a named class from `src\/core\/errors\.ts`/),
@@ -76,10 +94,91 @@ describe("no-raw-throw plugin", () => {
 	});
 
 	it.each([
+		'throw new AppError("boom", "INTERNAL", 500)',
+		'throw new InvariantError("boom")',
+		"throw cause",
+	])("accepts `%s` in src/", (statement) => {
+		expect(diagnostics("src/probe.ts", throwing(statement), "plugin")).toEqual([]);
+	});
+
+	it.each([
 		["src/probe.test.ts", "tests throw to simulate failures"],
 		["scripts/probe.ts", "scripts are not app code"],
 	])("leaves %s alone (%s)", (relPath) => {
 		expect(diagnostics(relPath, RAW_THROW, "plugin")).toEqual([]);
+	});
+});
+
+const SUBCLASS = "export class DomainError extends Error {}\n";
+
+describe("no-error-subclass plugin", () => {
+	it.each([
+		"class A extends Error {}",
+		"export class A extends Error {}",
+		"export default class extends Error {}",
+		"export abstract class A<T> extends Error {\n\tvalue?: T;\n}",
+		"export const A = class extends Error {};",
+		"export const A = class Named extends Error {};",
+		"class A extends TypeError {}",
+		"class A extends AggregateError {}",
+		"class A extends AppError {}",
+		"class A extends InvariantError {}",
+		"class A extends ApiError {}",
+		"class A extends HTTPException {}",
+	])("rejects `%s` in src/", (source) => {
+		expect(diagnostics("src/probe.ts", `${source}\n`, "plugin")).toEqual([
+			{
+				severity: "error",
+				message: expect.stringMatching(
+					/^Use `AppError` or `InvariantError` from `src\/core\/errors\.ts`/,
+				),
+			},
+		]);
+	});
+
+	it.each(["export class A {}", "export class A extends Base {}"])(
+		"accepts `%s` in src/",
+		(source) => {
+			expect(diagnostics("src/probe.ts", `${source}\n`, "plugin")).toEqual([]);
+		},
+	);
+
+	it.each([
+		["src/core/errors.ts", "the errors module defines the classes"],
+		["src/probe.test.ts", "tests build their own failures"],
+		["scripts/probe.ts", "scripts are not app code"],
+	])("leaves %s alone (%s)", (relPath) => {
+		expect(diagnostics(relPath, SUBCLASS, "plugin")).toEqual([]);
+	});
+});
+
+const CONSOLE = `export function probe(err: unknown): void {
+	console.error(err);
+}
+`;
+
+// Biome skips `.astro` files, so a console call in a page's frontmatter only review catches.
+describe("noConsole", () => {
+	it("rejects a console call in src/ as an error, not a warning", () => {
+		expect(diagnostics("src/probe.ts", CONSOLE, "lint/suspicious/noConsole")).toEqual([
+			{ severity: "error", message: expect.any(String) },
+		]);
+	});
+
+	it.each([
+		["src/probe.test.ts", "tests spy on the log"],
+		["scripts/probe.ts", "scripts report to a terminal"],
+	])("leaves %s alone (%s)", (relPath) => {
+		expect(diagnostics(relPath, CONSOLE, "lint/suspicious/noConsole")).toEqual([]);
+	});
+
+	it("is suppressed only in the renderer, whose record is the one log line", () => {
+		const suppressing = readdirSync(join(ROOT, "src"), { recursive: true, withFileTypes: true })
+			.filter((entry) => entry.isFile() && !/\.test\.tsx?$/.test(entry.name))
+			.map((entry) => join(entry.parentPath, entry.name))
+			.filter((path) => readFileSync(path, "utf8").includes("lint/suspicious/noConsole"))
+			.map((path) => relative(ROOT, path));
+		expect(suppressing).toEqual(["src/api-errors/index.ts"]);
 	});
 });
 
@@ -125,8 +224,9 @@ describe("plugin configuration", () => {
 		linter: { rules: { suspicious: Record<string, unknown> } };
 	};
 
-	it("ships only the two plugins that report", () => {
+	it("ships only the three plugins that report", () => {
 		expect(readdirSync(join(ROOT, ".biome-plugins")).sort()).toEqual([
+			"no-error-subclass.grit",
 			"no-raw-throw.grit",
 			"no-then-chains.grit",
 		]);
@@ -136,17 +236,21 @@ describe("plugin configuration", () => {
 		expect(config.plugins).toEqual(["./.biome-plugins/no-then-chains.grit"]);
 	});
 
-	it("applies no-raw-throw only to src/ outside tests", () => {
+	it("applies no-raw-throw to src/ outside tests, and no-error-subclass outside the errors module too", () => {
 		expect(config.overrides?.filter((o) => o.plugins)).toEqual([
 			{
 				includes: ["src/**", "!**/*.test.ts", "!**/*.test.tsx"],
 				plugins: ["./.biome-plugins/no-raw-throw.grit"],
 			},
+			{
+				includes: ["src/**", "!**/*.test.ts", "!**/*.test.tsx", "!src/core/errors.ts"],
+				plugins: ["./.biome-plugins/no-error-subclass.grit"],
+			},
 		]);
 	});
 
-	it("sets noTsIgnore to error in the config itself", () => {
-		expect(config.linter.rules.suspicious.noTsIgnore).toBe("error");
+	it.each(["noTsIgnore", "noConsole"])("sets %s to error in the config itself", (rule) => {
+		expect(config.linter.rules.suspicious[rule]).toBe("error");
 	});
 });
 

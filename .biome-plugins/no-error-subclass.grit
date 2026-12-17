@@ -1,0 +1,19 @@
+language js
+
+JsExtendsClause(super_class=$base) as $extends where {
+	$base <: or {
+		`Error`,
+		`TypeError`,
+		`RangeError`,
+		`SyntaxError`,
+		`ReferenceError`,
+		`EvalError`,
+		`URIError`,
+		`AggregateError`,
+		`AppError`,
+		`InvariantError`,
+		`ApiError`,
+		`HTTPException`
+	},
+	register_diagnostic(span=$extends, message="Use `AppError` or `InvariantError` from `src/core/errors.ts` instead of an error class of your own.")
+}

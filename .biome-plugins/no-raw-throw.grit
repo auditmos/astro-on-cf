@@ -1,5 +1,20 @@
 language js
 
-`throw new Error($msg)` as $throw where {
-	register_diagnostic(span=$throw, message="Throw a named class from `src/core/errors.ts` instead of a bare `Error`.")
+`throw $thrown` as $throw where {
+	$thrown <: or {
+		`new $class($...)`,
+		`new $class`,
+		`$class($...)`
+	},
+	$class <: or {
+		`Error`,
+		`TypeError`,
+		`RangeError`,
+		`SyntaxError`,
+		`ReferenceError`,
+		`EvalError`,
+		`URIError`,
+		`AggregateError`
+	},
+	register_diagnostic(span=$throw, message="Throw a named class from `src/core/errors.ts` instead of a built-in `Error`.")
 }

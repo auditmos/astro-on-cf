@@ -57,7 +57,7 @@
 			"suspicious": {
 				"noExplicitAny": "error",
 				"noTsIgnore": "error",
-				"noConsole": "warn"
+				"noConsole": "error"
 			},
 			"nursery": {
 				"noFloatingPromises": "error"
@@ -99,6 +99,10 @@
 		{
 			"includes": ["src/**", "!**/*.test.ts", "!**/*.test.tsx"],
 			"plugins": ["./.biome-plugins/no-raw-throw.grit"]
+		},
+		{
+			"includes": ["src/**", "!**/*.test.ts", "!**/*.test.tsx", "!src/core/errors.ts"],
+			"plugins": ["./.biome-plugins/no-error-subclass.grit"]
 		},
 		{
 			"includes": ["src/__fixtures__/**"],
