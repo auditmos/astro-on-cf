@@ -74,8 +74,10 @@
 
 - **An unknown `/api` path or an unhandled method** (`GET /api/nope`,
   `POST /api/health`). Astro answers its HTML 404 page through the middleware;
-  it keeps it, now with `X-Request-Id`. The Hono siblings leave Hono's text 404
-  the same way.
+  it keeps it, now with `X-Request-Id`. Here this template differs from the
+  Hono siblings on purpose: tstack-on-cf (#53), saas-on-cf (#82) and, from
+  2026-12-17, hono-on-cf answer an unknown route with the contract's JSON 404
+  `{ error, code: "NOT_FOUND", requestId }` (owner, 2026-12-17).
 - **Requests stopped by Astro's origin check** (e.g. `DELETE /api/health`
   without a body: 403, `text/plain`). Astro answers them before
   `src/middleware.ts` runs, so they carry no JSON, no `X-Request-Id` and no
@@ -135,8 +137,9 @@ scaffold writes redacted, and never answered.
 
 - **The API grows past ten endpoints or needs shared route middleware** (auth,
   rate limits). Mount Hono under `src/pages/api/[...slug].ts`, move the
-  renderer to `onError` as in hono-on-cf, and map `HTTPException` per contract
-  point 2.
+  renderer to `onError` as in hono-on-cf, map `HTTPException` per contract
+  point 2, and answer an unknown route with the contract's JSON 404 as the
+  Hono siblings do.
 - **A frontend in this app calls the API.** Add `ApiError` and `toApiError`
   from tstack-on-cf so the UI branches on `code` and `field`.
 - **A proxy in front of the Worker forwards untrusted `X-Request-Id` headers
