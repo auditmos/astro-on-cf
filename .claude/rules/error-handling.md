@@ -30,13 +30,15 @@ Domain modules return `Result<T>` for every failure a caller should expect, and 
 
 | Thrown | Status | Body | Logged |
 |---|---|---|---|
-| `AppError` | its `status` | `{ error, code, field?, requestId }` | no |
+| `AppError` | its `status` | `{ error, code, field?, requestId }` | never, whatever its status |
 | `AppError` whose status cannot carry a body (outside 200–599, or 204, 205, 304) or whose body will not serialise: wrong code | 500 | the generic body below | as below |
-| anything else (`InvariantError`, a Drizzle error, a non-`Error`) | 500 | `{ error: "Internal server error", code: "INTERNAL", requestId }` | once, `console.error(JSON.stringify({ message: "unhandled_error", requestId, method, route, error }))`, `DATABASE_*` values redacted |
+| anything else (`InvariantError`, a Drizzle error, a non-`Error`) | 500 | `{ error: "Internal server error", code: "INTERNAL", requestId }` | once, `console.error(JSON.stringify({ message: "unhandled_error", requestId, method, route, error }))`, the `DATABASE_*` values and a failed query's parameters redacted |
 
+- The logged `error` is `{ name, message, stack? }`. `name` is the error's own, or its class's when that is empty, not a string or `"Error"` (`DrizzleQueryError`). In all three fields, every occurrence of a `DATABASE_*` value of 8+ characters, as written or URL-encoded, becomes `[redacted]` (overlapping occurrences merge into one), and so does everything after `\nparams: ` in Drizzle's `Failed query: <SQL>\nparams: <values>` (the SQL stays, and so do the stack's frames when the stack holds the message verbatim). The rule and its limits: `docs/decisions/error-handling.md`, point 6. A new secret's name goes into `SECRET_ENV_NAMES` in `src/api-errors/redaction.ts`
 - Every `/api` response carries `X-Request-Id`, equal to the body's `requestId`
 - Validation: the module's Zod `safeParse` fails → `AppError` with the first issue's own message, `"VALIDATION"`, 400, and `field` = the issue's path joined by `.` (`undefined` when the path is empty). Never Zod's `error.message` or its pretty-printed summary
 - Pages outside `/api` keep Astro's error page
+- An unknown `/api` path or an unhandled method keeps Astro's HTML 404, with `X-Request-Id`. Deliberate: the Hono siblings answer the contract's JSON 404 `NOT_FOUND` there; this template does not
 - Postgres errors (with `--with-db`): `.claude/rules/db/drizzle-errors.md`
 
 ## Success Responses
