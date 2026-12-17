@@ -3,9 +3,10 @@
  *
  * Astro has no `onError`, so `src/middleware.ts` calls this around `next()`.
  * It acts only on `/api` and `/api/*`; pages keep Astro's error page. Inside that
- * scope every response gets an `X-Request-Id`, a thrown `AppError` becomes its
- * JSON body, and anything else is logged once and answered with a generic 500,
- * since an error's own message can carry SQL and its parameters.
+ * scope every response gets an `X-Request-Id`, a thrown `AppError` with a 400–599
+ * status becomes its JSON body, and anything else is logged once and answered
+ * with a generic 500, since an error's own message can carry SQL and its
+ * parameters.
  *
  * `env` comes from the middleware rather than from `cloudflare:workers`, so this
  * module runs under Vitest without a stub.
@@ -77,18 +78,20 @@ function renderError(
 }
 
 /**
- * The `AppError`'s own response, or `undefined` when `thrown` is not one or when
- * `Response` refuses it: a status outside 200–599, one that allows no body
- * (204, 205, 304), or a body that will not serialise. That is wrong code, so it
- * falls through to the logged generic 500.
+ * The `AppError`'s own response, or `undefined` when `thrown` is not one, when
+ * its status is not an integer from 400 to 599 (owner, 2026-12-17), or when its
+ * body will not serialise. That is wrong code, so it falls through to the logged
+ * generic 500.
  */
 function renderAppError(thrown: unknown, requestId: string): Response | undefined {
 	try {
 		if (!(thrown instanceof AppError)) return undefined;
+		const { status } = thrown;
+		if (!Number.isInteger(status) || status < 400 || status > 599) return undefined;
 		// `field: undefined` is dropped by JSON serialisation, so the key appears only when set.
 		return Response.json(
 			{ error: thrown.message, code: thrown.code, field: thrown.field, requestId },
-			{ status: thrown.status },
+			{ status },
 		);
 	} catch {
 		return undefined;

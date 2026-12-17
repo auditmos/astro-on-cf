@@ -284,9 +284,10 @@ describe("withApiErrors", () => {
 	/**
 	 * The rule (round 2 of #34): whatever an `/api` handler throws, `withApiErrors`
 	 * resolves to a JSON error response with `X-Request-Id`, and an unexpected
-	 * error is logged exactly once. An `AppError` whose status cannot be a response
-	 * with a body, or whose body will not serialise, is wrong code: the generic 500.
-	 * Every position a thrown value reaches the renderer through, times both envs.
+	 * error is logged exactly once. An `AppError` whose status is not an integer
+	 * from 400 to 599 (owner, 2026-12-17), or whose body will not serialise, is
+	 * wrong code: the generic 500. Every position a thrown value reaches the
+	 * renderer through, times both envs.
 	 */
 	describe("whatever an /api handler throws", () => {
 		const SECRET = "s3cret-passw0rd";
@@ -304,7 +305,7 @@ describe("withApiErrors", () => {
 
 		/** [thrown, how to build it, the logged `error` record]. */
 		const GENERIC: ReadonlyArray<readonly [string, () => unknown, Record<string, unknown>]> = [
-			...[0, 100, 199, 600, 1000, Number.NaN, 204, 205, 304].map(
+			...[0, 100, 199, 200, 201, 204, 205, 302, 304, 399, 400.5, 600, 1000, Number.NaN].map(
 				(status) =>
 					[
 						`an AppError with status ${status}`,
