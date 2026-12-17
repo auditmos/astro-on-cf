@@ -37,7 +37,10 @@
    `name`; its constructor's name when that is empty, not a string, unreadable
    or `"Error"` (so a Drizzle failed query logs as `DrizzleQueryError`); else
    `"Error"`. A thrown non-`Error` logs as `{ name: "NonError", message }`.
-   Two things never reach `error.name`, `error.message` or `error.stack`
+   `error.stack` is there only when the error's `stack` is a non-empty string;
+   an empty, missing, non-string or unreadable one leaves the key out, never
+   `stack: ""` (owner, 2026-12-17, for all four templates; until then an empty
+   stack logged as `stack: ""`). Two things never reach `error.name`, `error.message` or `error.stack`
    (`src/api-errors/redaction.ts`):
    - **Secrets.** Values of `DATABASE_USERNAME`, `DATABASE_PASSWORD` and
      `DATABASE_HOST` of 8 or more characters (counted as written), both as
