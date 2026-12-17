@@ -1,3 +1,10 @@
+## [1.9.2](https://github.com/auditmos/astro-on-cf/compare/v1.9.1...v1.9.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api-errors:** leave an empty stack out of the log record ([3934b67](https://github.com/auditmos/astro-on-cf/commit/3934b67946348257d73a39b6c20a8b1ba4cd4f3b))
+
 ## [1.9.1](https://github.com/auditmos/astro-on-cf/compare/v1.9.0...v1.9.1) (2026-12-17)
 
 
