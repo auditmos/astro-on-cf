@@ -1,7 +1,8 @@
 /**
  * What the unexpected-error log record withholds (#32, point 6): the secrets
- * `init-project --with-db` writes. Tested through `withApiErrors`, the module's
- * boundary, with `console.error` spied on: the log record is part of the contract.
+ * `init-project --with-db` writes, and a failed query's parameters. Tested
+ * through `withApiErrors`, the module's boundary, with `console.error` spied
+ * on: the log record is part of the contract.
  */
 
 import { withApiErrors } from "./index";

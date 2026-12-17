@@ -33,18 +33,37 @@
    Zod's `error.message` or its pretty-printed summary of every issue.
 6. **Unexpected errors** are logged once as
    `console.error(JSON.stringify({ message: "unhandled_error", requestId, method, route, error: { name, message, stack } }))`,
-   with `route` the matched route pattern. Values of `DATABASE_USERNAME`,
-   `DATABASE_PASSWORD` and `DATABASE_HOST` of 8 or more characters (counted as
-   written) become `[redacted]` in `error.name`, `error.message` and
-   `error.stack`, both as written and as `encodeURIComponent` encodes them, the
-   form the generated `initDatabase()` puts into the connection URL. A value
-   `encodeURIComponent` rejects is redacted as written. The answer is 500
+   with `route` the matched route pattern. `error.name` is the error's own
+   `name`; its constructor's name when that is empty, not a string, unreadable
+   or `"Error"` (so a Drizzle failed query logs as `DrizzleQueryError`); else
+   `"Error"`. A thrown non-`Error` logs as `{ name: "NonError", message }`.
+   Two things never reach `error.name`, `error.message` or `error.stack`
+   (`src/api-errors/redaction.ts`):
+   - **Secrets.** Values of `DATABASE_USERNAME`, `DATABASE_PASSWORD` and
+     `DATABASE_HOST` of 8 or more characters (counted as written), both as
+     written and as `encodeURIComponent` encodes them, the form the generated
+     `initDatabase()` puts into the connection URL. A value
+     `encodeURIComponent` rejects is redacted as written. Every occurrence of
+     every form is found on the original text, overlapping occurrences of one
+     value included, so no secret's tail survives the redaction of another.
+     Spans that share a character become one `[redacted]`; spans that only
+     touch stay separate.
+   - **A failed query's parameters.** With `--with-db`, Drizzle's message is
+     `Failed query: <SQL>\nparams: <values>`, and the values are the caller's
+     data. Everything after the first `\nparams: ` that follows a
+     `Failed query: ` becomes `[redacted]`; the SQL stays. In `error.stack`,
+     each verbatim occurrence of the message loses only its own parameters and
+     the frames stay; a stack without the message verbatim loses everything
+     after `params: `. Parameter spans merge with secret spans in the same pass.
+
+   The answer is 500
    `{ error: "Internal server error", code: "INTERNAL", requestId }`. An
-   `AppError` is rendered and not logged, whatever its status, as long as
-   `Response` accepts that status with a body (200–599 except 204, 205, 304)
-   and the body serialises. One it refuses is wrong code: the logged generic
-   500. The renderer never throws, whatever was thrown, so every `/api` error
-   is JSON with `X-Request-Id` and the security headers.
+   `AppError` is rendered and never logged, whatever its status (owner,
+   2026-12-17, for all four templates), as long as `Response` accepts that
+   status with a body (200–599 except 204, 205, 304) and the body serialises.
+   One it refuses is wrong code: the logged generic 500. The renderer never
+   throws, whatever was thrown, so every `/api` error is JSON with
+   `X-Request-Id` and the security headers.
 7. **Request id.** A caller's `X-Request-Id` is kept when it is 1–255 characters
    of `[A-Za-z0-9_=-]`; otherwise Cloudflare's `cf-ray`, else
    `crypto.randomUUID()`. It is echoed as `X-Request-Id` on every `/api`
@@ -107,7 +126,15 @@ template's errors could not read this one's.
 - **Render every error in the middleware, pages included.** Rejected. Pages
   answer HTML; Astro's error page is the right answer there.
 - **Log an `AppError` with status ≥ 500.** Rejected. Contract point 6 logs only
-  unexpected errors; an `AppError` was chosen by the code that threw it.
+  unexpected errors; an `AppError` was chosen by the code that threw it. The
+  owner confirmed this for all four templates on 2026-12-17.
+- **Replace each secret in turn, longest first** (#36). Replaced on
+  2026-12-17: once one secret is replaced, a second that overlaps it no longer
+  matches, and its tail is logged (username `abcdefgh12345678`, password
+  `12345678ijklmnop`: `abcdefgh12345678ijklmnop` logged as
+  `[redacted]ijklmnop`). Finding every occurrence on the original text and
+  merging the spans is saas-on-cf's rule (#81), as the parameter rule is its
+  #88.
 
 ## Why
 
@@ -115,8 +142,9 @@ The `requestId` a user reads off an error body is the one in the
 `X-Request-Id` header and in the logged line, so "it failed" becomes one log
 search. That holds only when every `/api` error passes through one function,
 which is why endpoints `unwrap` instead of rendering. A Drizzle error's message
-carries the SQL and its parameters, so it is logged with the secrets the
-scaffold writes redacted, and never answered.
+carries the SQL and its parameters, so it is never answered, and it is logged
+with its parameters and the secrets the scaffold writes redacted: the SQL is
+what a reader of the log needs, the values are the caller's data.
 
 ## Trade-offs accepted
 
@@ -130,6 +158,10 @@ scaffold writes redacted, and never answered.
   the template produces. Any other encoding (lower-case `%2f`, base64, JSON
   escaping), a shorter value in either form, and any other secret are logged as
   they are.
+- **Parameters are known by one shape.** Only what follows Drizzle's
+  `Failed query: …\nparams: ` is withheld; a driver that echoes a value in any
+  other shape logs it. A stack that does not hold the message verbatim loses
+  its frames after `params: `, since where the parameters end is unknown.
 - **Astro's own 404 and origin-check answers stay outside the contract** (see
   "Out of scope").
 

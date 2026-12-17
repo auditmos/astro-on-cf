@@ -26,7 +26,7 @@ Astro (SSR) on Cloudflare Workers, with Tailwind v4 and an optional Drizzle + Ne
 - `src/pages/api/health.ts` — the exemplar endpoint: parses, delegates, answers through `unwrap`, nothing else
 - `src/health/` — the pure module beneath it, and the thing that carries the tests
 - `src/core/errors.ts` — `ErrorCode`, `AppError`, `InvariantError`, `Result<T>` and `unwrap`: what every domain module returns and every endpoint unwraps (the contract shared with tstack-on-cf, saas-on-cf and hono-on-cf)
-- `src/api-errors/` — the one renderer of `/api` errors: `X-Request-Id` on every `/api` response, an `AppError` as JSON, anything else logged once behind a generic 500
+- `src/api-errors/` — the one renderer of `/api` errors: `X-Request-Id` on every `/api` response, an `AppError` as JSON (never logged), anything else logged once behind a generic 500, with secrets and a failed query's parameters redacted (`src/api-errors/redaction.ts`)
 - `src/pages/sitemap.xml.ts`, `src/pages/robots.txt.ts` — routes, not static files: nothing is prerendered here for a build-time sitemap to enumerate
 - `src/seo/` — the module beneath them, and the source of every link-preview tag the layout emits
 - `src/middleware.ts` — the one middleware: renders through `src/api-errors/`, then applies the header baseline. No policy of its own

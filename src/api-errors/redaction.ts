@@ -1,7 +1,9 @@
 /**
  * What the one log record of an unexpected `/api` error says about the thrown
- * value (#32, point 6), with the secrets `init-project --with-db` writes
- * redacted. Internal to `src/api-errors/`: its tests run through `withApiErrors`.
+ * value (#32, point 6), with the secrets `init-project --with-db` writes and a
+ * failed query's parameters redacted. The rule and its limits:
+ * `docs/decisions/error-handling.md`. Internal to `src/api-errors/`: its tests
+ * run through `withApiErrors`.
  */
 
 /** The secrets `init-project --with-db` writes to `.dev.vars*`. */

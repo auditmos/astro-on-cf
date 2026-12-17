@@ -7,7 +7,7 @@ paths:
 
 Drizzle wraps every pg error in `DrizzleQueryError`, so constraint details live on `error.cause`, never on `error.message`.
 
-- `error.message` = `"Failed query: <SQL>\nparams: <values>"`: no constraint info, and never sent to a client (`src/api-errors/` logs it with the `DATABASE_*` values redacted and answers a generic 500)
+- `error.message` = `"Failed query: <SQL>\nparams: <values>"`: no constraint info, and never sent to a client (`src/api-errors/` logs it as `DrizzleQueryError` with the SQL kept, the `<values>` and the `DATABASE_*` values redacted, and answers a generic 500). Don't put a query's values into the SQL text itself: only what follows `params: ` is withheld
 - `error.cause` holds the original Postgres error
 - A unique violation: catch it in the domain module and return it as a `Result` failure, never a thrown error:
 
