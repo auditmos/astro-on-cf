@@ -142,4 +142,4 @@ scaffold writes redacted, and never answered.
 - **A proxy in front of the Worker forwards untrusted `X-Request-Id` headers
   and log correlation must be tamper-proof.** Stop trusting the caller's id.
 - **The project adds secrets beyond the `DATABASE_*` three.** Add their names
-  to `SECRET_ENV_NAMES` in `src/api-errors/index.ts`.
+  to `SECRET_ENV_NAMES` in `src/api-errors/redaction.ts`.
