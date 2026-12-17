@@ -152,6 +152,59 @@ describe("withApiErrors", () => {
 			expect(body).toStrictEqual({ ...GENERIC_500, requestId });
 			expect(loggedRecord().error).toStrictEqual({ name: "NonError", message: "boom" });
 		});
+
+		/**
+		 * The rule (tstack-on-cf's `errorName`): the error's own `name`; its
+		 * constructor's name when that is empty, not a string, or "Error"; else "Error".
+		 */
+		describe("the logged name", () => {
+			class Unnamed extends Error {}
+			const unnamedWith = (props: PropertyDescriptorMap) =>
+				Object.defineProperties(new Unnamed("x"), props);
+			const throwingGetter = {
+				get() {
+					throw new Error("getter");
+				},
+			};
+
+			it.each([
+				["its own name", () => Object.assign(new Error("x"), { name: "Custom" }), "Custom"],
+				["a built-in's name", () => new TypeError("x"), "TypeError"],
+				[
+					"the class's when the name is the inherited Error, as DrizzleQueryError's is",
+					() => new Unnamed("x"),
+					"Unnamed",
+				],
+				[
+					"the class's when the name is empty",
+					() => unnamedWith({ name: { value: "" } }),
+					"Unnamed",
+				],
+				[
+					"the class's when the name is a number",
+					() => unnamedWith({ name: { value: 42 } }),
+					"Unnamed",
+				],
+				[
+					"the class's when reading the name throws",
+					() => unnamedWith({ name: throwingGetter }),
+					"Unnamed",
+				],
+				["Error for a plain Error", () => new Error("x"), "Error"],
+				["Error when the class is nameless", () => new (class extends Error {})("x"), "Error"],
+				["Error when there is no class", () => unnamedWith({ constructor: { value: 1 } }), "Error"],
+				[
+					"Error when reading the class throws",
+					() => unnamedWith({ constructor: throwingGetter }),
+					"Error",
+				],
+			])("is %s", async (_case, make, name) => {
+				const { response } = await render(throwing(make()));
+
+				expect(response.status).toBe(500);
+				expect(loggedRecord().error.name).toBe(name);
+			});
+		});
 	});
 
 	describe("a success", () => {
@@ -284,7 +337,7 @@ describe("withApiErrors", () => {
 			[
 				"an Error whose name is an object",
 				errorWith({ name: { not: "a string" } }),
-				{ name: "[object Object]", message: AUTH_FAILED, stack: STACK },
+				{ name: "Error", message: AUTH_FAILED, stack: STACK },
 			],
 			[
 				"an Error whose message getter throws",

@@ -32,10 +32,30 @@ export function describeThrown(thrown: unknown, env: object): LoggedError {
 	const message = text(() => thrown.message);
 	const stack = attempt(() => thrown.stack, undefined);
 	return {
-		name: redacted(text(() => thrown.name)),
+		name: redacted(errorName(thrown)),
 		message: redacted(message),
 		stack: typeof stack === "string" ? redacted(stack, stackParamSpans(stack, message)) : undefined,
 	};
+}
+
+/**
+ * The error's own `name`; its constructor's name where that says nothing
+ * (empty, not a string, unreadable, or the "Error" a subclass such as Drizzle's
+ * `DrizzleQueryError` inherits); else "Error". tstack-on-cf's `errorName`.
+ */
+function errorName(error: Error): string {
+	const own = attempt((): unknown => error.name, undefined);
+	if (isNonEmptyString(own) && own !== "Error") return own;
+	const errorClass = attempt((): unknown => error.constructor, undefined);
+	const className =
+		typeof errorClass === "function"
+			? attempt((): unknown => errorClass.name, undefined)
+			: undefined;
+	return isNonEmptyString(className) ? className : "Error";
+}
+
+function isNonEmptyString(value: unknown): value is string {
+	return typeof value === "string" && value !== "";
 }
 
 /** `instanceof Error`, which throws for a proxy whose prototype trap throws. */
