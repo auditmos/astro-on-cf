@@ -1,3 +1,12 @@
+## [1.9.1](https://github.com/auditmos/astro-on-cf/compare/v1.9.0...v1.9.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api-errors:** log an error's class name when its name says nothing ([0288617](https://github.com/auditmos/astro-on-cf/commit/02886170a4558894c3716cceb156cccb1adf55b0))
+* **api-errors:** redact overlapping secrets without leaking a tail ([a8a9638](https://github.com/auditmos/astro-on-cf/commit/a8a96387cd9b652e256bcb2ad4dcb47dc63d90d4)), closes [#81](https://github.com/auditmos/astro-on-cf/issues/81)
+* **api-errors:** withhold a failed query's parameters from the log ([4190f90](https://github.com/auditmos/astro-on-cf/commit/4190f909c583d989853ce0fa5686af45f4c98b86)), closes [#88](https://github.com/auditmos/astro-on-cf/issues/88)
+
 # [1.9.0](https://github.com/auditmos/astro-on-cf/compare/v1.8.0...v1.9.0) (2026-12-16)
 
 
