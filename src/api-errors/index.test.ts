@@ -334,6 +334,21 @@ describe("withApiErrors", () => {
 				errorWith({ stack: null }),
 				{ name: "Error", message: AUTH_FAILED },
 			],
+			// `stack` is logged only when it is a non-empty string (owner, 2026-12-17).
+			[
+				"an Error whose stack is empty",
+				errorWith({ stack: "" }),
+				{ name: "Error", message: AUTH_FAILED },
+			],
+			[
+				"an Error without a stack",
+				() => {
+					const error = new Error(`auth failed for ${SECRET}`);
+					Reflect.deleteProperty(error, "stack");
+					return error;
+				},
+				{ name: "Error", message: AUTH_FAILED },
+			],
 			[
 				"an Error whose name is an object",
 				errorWith({ name: { not: "a string" } }),

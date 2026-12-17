@@ -16,14 +16,15 @@ const UNPRINTABLE = "[unprintable]";
 interface LoggedError {
 	name: string;
 	message: string;
-	stack?: string | undefined;
+	stack?: string;
 }
 
 /**
  * `{ name, message, stack? }`, every field a string without the secrets and
  * without a failed query's parameters. Each field is read on its own, so one
  * that cannot be read or printed (a throwing getter, a null-prototype object)
- * costs that field, not the record.
+ * costs that field, not the record. `stack` is present only when it is a
+ * non-empty string (owner, 2026-12-17), as in the three siblings.
  */
 export function describeThrown(thrown: unknown, env: object): LoggedError {
 	const secrets = secretsIn(env);
@@ -36,7 +37,9 @@ export function describeThrown(thrown: unknown, env: object): LoggedError {
 	return {
 		name: redacted(errorName(thrown)),
 		message: redacted(message),
-		stack: typeof stack === "string" ? redacted(stack, stackParamSpans(stack, message)) : undefined,
+		...(typeof stack === "string" && stack
+			? { stack: redacted(stack, stackParamSpans(stack, message)) }
+			: {}),
 	};
 }
 
