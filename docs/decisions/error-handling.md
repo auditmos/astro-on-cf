@@ -36,7 +36,7 @@
    and `field` = its path joined by `.` (omitted when the path is empty). Never
    Zod's `error.message` or its pretty-printed summary of every issue.
 6. **Unexpected errors** are logged once as
-   `console.error(JSON.stringify({ message: "unhandled_error", requestId, method, route, error: { name, message, stack } }))`,
+   `console.error(JSON.stringify({ message: "unhandled_error", requestId, method, route, error: { name, message, stack, cause } }))`,
    with `route` the matched route pattern (`context.routePattern`,
    `/api/users/[id]`), never the URL. `error.name` is the error's own
    `name`; its constructor's name when that is empty, not a string, unreadable
@@ -47,7 +47,16 @@
    `error.stack` is there only when the error's `stack` is a non-empty string;
    an empty, missing, non-string or unreadable one leaves the key out, never
    `stack: ""` (owner, 2026-12-17, for all four templates; until then an empty
-   stack logged as `stack: ""`). Two things never reach `error.name`, `error.message` or `error.stack`
+   stack logged as `stack: ""`). **(2026-12-17)** `error.cause` is
+   `{ name, message, code? }` when the error has a `cause`: `name` and
+   `message` described and redacted as the error's own, `code` the cause's
+   `code` when it is a string (a Postgres SQLSTATE such as `23505` or
+   `28P01`). One level deep, no `stack`. A cause that is not an `Error` logs
+   `{ name: "NonError", message }`; a cause that cannot be read is left out.
+   A Drizzle query error keeps the database's reason there: its own message
+   holds only the SQL. Here a `cause` of `undefined` counts as none. Until
+   2026-12-17 the record dropped the cause. Two things never reach
+   `error.name`, `error.message`, `error.stack` or a field of `error.cause`
    (`src/api-errors/redaction.ts`):
    - **Secrets.** Values of `DATABASE_USERNAME`, `DATABASE_PASSWORD` and
      `DATABASE_HOST` of 8 or more characters (counted as written), both as
@@ -77,6 +86,23 @@
      is one whose body will not serialise. Until 2026-12-17 any status
      `Response` accepts with a body (200–599 except 204, 205, 304) was sent as
      is, so an `AppError` with status 200 answered a success.
+   - **(2026-12-17)** A health check that catches a failure, rather than
+     letting it propagate, logs it as one line,
+     `console.error(JSON.stringify({ message: "health_check_failed", check, error }))`,
+     written by `logHealthCheckFailure({ check, error, env })` in the errors
+     module: `check` names what failed (`database`, `dataServiceBinding`),
+     `error` is described and redacted as the record's `error`. It never
+     throws, and a health check logs no other way. The health response itself
+     stays outside the contract. Not built here: `checkHealth` in
+     `src/health/` checks nothing that can fail and catches nothing. A check
+     that does adds `logHealthCheckFailure` beside the record in
+     `src/api-errors/`.
+   - **(2026-12-17)** A seed script that fails writes one line to stderr,
+     `{ message: "seed_failed", error }`, `error` described and redacted as the
+     record's `error` (with the process's env), and exits 1. Never the raw
+     error, and never nothing. Not built here: the template ships no seed;
+     `--with-db` adds `db:seed:*` scripts for a `scripts/seed.ts` the project
+     writes, and that script follows this rule.
 
    The renderer never throws, whatever was thrown, so every `/api` error is
    JSON with `X-Request-Id` and the security headers.
@@ -89,14 +115,22 @@
    reports `throw new Error(…)` and `throw Error(…)` with any arguments, and
    the same for the built-in subclasses (`TypeError`, `RangeError`,
    `SyntaxError`, `ReferenceError`, `EvalError`, `URIError`,
-   `AggregateError`). `no-error-subclass` (app source except
+   `AggregateError`). **(2026-12-17)** It also reports the class reached
+   through `globalThis`, `self` or `window` (`throw new globalThis.Error(…)`).
+   `no-error-subclass` (app source except
    `src/core/errors.ts`, tests exempt) reports a class that extends `Error`, a
    built-in subclass, or one of the contract's error classes (`AppError`,
-   `InvariantError`, `ApiError`, `HTTPException`). `no-then-chains`
+   `InvariantError`, `ApiError`, `HTTPException`). **(2026-12-17)** The same
+   qualified forms count (`extends globalThis.Error`). `no-then-chains`
    (everywhere). Biome's `noConsole` is an error in app source; a console
    call that stays is a deliberate structured log line (`JSON.stringify`,
-   redacted when it carries an error) with a `biome-ignore` naming why. Here
-   the only one is the renderer's record in `src/api-errors/`. Each plugin calls
+   redacted when it carries an error) with a `biome-ignore` naming why:
+   the renderer's record, `logHealthCheckFailure`, and a seed's line where
+   the seed sits in app source. Here the only one is the renderer's record in
+   `src/api-errors/` (no health check catches a failure; no seed ships, and
+   `noConsole` is off in `scripts/`). The plugins match syntax, not types: an
+   alias of `Error` (`const E = Error`) or a base reached another way
+   (`extends errors.Base`) passes them, and review owns those. Each plugin calls
    `register_diagnostic` (#33), and `scripts/biome-plugins.test.ts` proves it
    reports on a probe of every form it covers and stays silent on the allowed
    forms. Biome skips `.astro` files, so none of these reaches a page's
@@ -119,9 +153,14 @@
 - **No `ApiError` or `toApiError`.** No frontend calls this API.
 - **No `HTTPException` mapping.** Astro has none.
 - **No Hono, so none of the contract's Hono-only parts.** No
-  `no-middleware-json-response` plugin and no middleware that hands a thrown
-  non-`Error` to `onError`: `withApiErrors` catches whatever `next()` rejects
-  with, an `Error` or not.
+  `no-middleware-json-response` plugin (nor its 2026-12-17 widening to any
+  context name and a returned `new Response(…)`) and no middleware that hands
+  a thrown non-`Error` to `onError`: `withApiErrors` catches whatever `next()`
+  rejects with, an `Error` or not. So the 2026-12-17 rule on where that
+  middleware sits (after the middlewares that only add headers, so its 500
+  carries their headers) holds here by construction: `src/middleware.ts`
+  applies the security headers to whatever `withApiErrors` answers, a
+  non-`Error`'s 500 included.
 
 **Out of scope, unchanged:**
 
