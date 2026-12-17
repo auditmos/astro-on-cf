@@ -93,8 +93,10 @@
    `src/core/errors.ts`, tests exempt) reports a class that extends `Error`, a
    built-in subclass, or one of the contract's error classes (`AppError`,
    `InvariantError`, `ApiError`, `HTTPException`). `no-then-chains`
-   (everywhere). Biome's `noConsole` is an error in app source; only the
-   renderer in `src/api-errors/` carries a `biome-ignore`. Each plugin calls
+   (everywhere). Biome's `noConsole` is an error in app source; a console
+   call that stays is a deliberate structured log line (`JSON.stringify`,
+   redacted when it carries an error) with a `biome-ignore` naming why. Here
+   the only one is the renderer's record in `src/api-errors/`. Each plugin calls
    `register_diagnostic` (#33), and `scripts/biome-plugins.test.ts` proves it
    reports on a probe of every form it covers and stays silent on the allowed
    forms. Biome skips `.astro` files, so none of these reaches a page's
