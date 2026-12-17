@@ -115,14 +115,15 @@ describe("withApiErrors", () => {
 			expect(text).not.toContain("Failed query");
 			expect(text).not.toContain("ada@example.com");
 
+			const withheld = (text: unknown) => String(text).replace("ada@example.com", "[redacted]");
 			expect(loggedRecord()).toStrictEqual({
 				message: "unhandled_error",
 				requestId,
 				method: "GET",
 				route: "/api/users/[id]",
-				error: { name: "Error", message: error.message, stack: error.stack },
+				error: { name: "Error", message: withheld(error.message), stack: withheld(error.stack) },
 			});
-			expect(loggedRecord().error.message).toContain("ada@example.com");
+			expect(String(consoleError.mock.calls[0])).not.toContain("ada@example.com");
 		});
 
 		it("logs the request's method", async () => {

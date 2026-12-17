@@ -18,32 +18,23 @@ interface LoggedError {
 }
 
 /**
- * `{ name, message, stack? }`, every field a string with the secrets redacted.
- * Each field is read on its own, so one that cannot be read or printed (a
- * throwing getter, a null-prototype object) costs that field, not the record.
+ * `{ name, message, stack? }`, every field a string without the secrets and
+ * without a failed query's parameters. Each field is read on its own, so one
+ * that cannot be read or printed (a throwing getter, a null-prototype object)
+ * costs that field, not the record.
  */
 export function describeThrown(thrown: unknown, env: object): LoggedError {
 	const secrets = secretsIn(env);
-	if (!isError(thrown)) {
-		return {
-			name: "NonError",
-			message: redact(
-				text(() => thrown),
-				secrets,
-			),
-		};
-	}
+	const redacted = (logged: string, withheld = paramSpans(logged)) =>
+		redact(logged, secrets, withheld);
+	if (!isError(thrown)) return { name: "NonError", message: redacted(text(() => thrown)) };
+
+	const message = text(() => thrown.message);
 	const stack = attempt(() => thrown.stack, undefined);
 	return {
-		name: redact(
-			text(() => thrown.name),
-			secrets,
-		),
-		message: redact(
-			text(() => thrown.message),
-			secrets,
-		),
-		stack: typeof stack === "string" ? redact(stack, secrets) : undefined,
+		name: redacted(text(() => thrown.name)),
+		message: redacted(message),
+		stack: typeof stack === "string" ? redacted(stack, stackParamSpans(stack, message)) : undefined,
 	};
 }
 
@@ -85,15 +76,60 @@ interface Span {
 	end: number;
 }
 
+/** Drizzle's message for a failed query: `Failed query: <SQL>\nparams: <values>`. */
+const FAILED_QUERY = "Failed query: ";
+const QUERY_PARAMS = "\nparams: ";
+
 /**
- * Every character that belongs to an occurrence of a secret is redacted.
+ * Where the parameters start: just past the first `\nparams: ` that follows a
+ * `Failed query: `, or past the first `\nparams: ` at all when the text is
+ * known to come after one. -1 when there is none.
+ */
+function paramsStart(text: string, afterFailedQuery = false): number {
+	const query = afterFailedQuery ? 0 : text.indexOf(FAILED_QUERY);
+	if (query === -1) return -1;
+	const params = text.indexOf(QUERY_PARAMS, afterFailedQuery ? 0 : query + FAILED_QUERY.length);
+	return params === -1 ? -1 : params + QUERY_PARAMS.length;
+}
+
+/** A failed query's parameters in a logged text: everything after its `params: `. The SQL stays. */
+function paramSpans(text: string): Span[] {
+	const start = paramsStart(text);
+	return start === -1 ? [] : [{ start, end: text.length }];
+}
+
+/**
+ * A stack keeps its frames: each verbatim occurrence of the message loses only
+ * its own parameters, and a `\nparams: ` elsewhere after a failed query loses
+ * everything after it. Without the message verbatim, everything after
+ * `params: ` goes, frames included, since the end of the parameters is unknown.
+ */
+function stackParamSpans(stack: string, message: string): Span[] {
+	const inMessage = paramsStart(message);
+	if (inMessage === -1 || !stack.includes(message)) return paramSpans(stack);
+
+	const spans: Span[] = [];
+	let from = 0;
+	for (let at = stack.indexOf(message); at !== -1; at = stack.indexOf(message, from)) {
+		const stray = paramsStart(stack.slice(from, at), from > 0);
+		if (stray !== -1) return [...spans, { start: from + stray, end: stack.length }];
+		spans.push({ start: at + inMessage, end: at + message.length });
+		from = at + message.length;
+	}
+	const stray = paramsStart(stack.slice(from), true);
+	return stray === -1 ? spans : [...spans, { start: from + stray, end: stack.length }];
+}
+
+/**
+ * Every character that belongs to an occurrence of a secret is redacted, and
+ * so is every character of `withheld` (a failed query's parameters).
  * Occurrences are found on the original text, overlapping ones of one value
  * included, so replacing one secret can never hide the rest of another. Spans
  * that share a character become one `[redacted]`; spans that only touch stay
  * separate.
  */
-function redact(text: string, secrets: readonly string[]): string {
-	const spans: Span[] = [];
+function redact(text: string, secrets: readonly string[], withheld: readonly Span[]): string {
+	const spans: Span[] = [...withheld];
 	for (const secret of secrets) {
 		for (let at = text.indexOf(secret); at !== -1; at = text.indexOf(secret, at + 1)) {
 			spans.push({ start: at, end: at + secret.length });

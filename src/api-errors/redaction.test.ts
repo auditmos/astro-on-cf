@@ -262,3 +262,195 @@ describe("overlapping secrets", () => {
 		});
 	});
 });
+
+/**
+ * A failed query's parameters (saas-on-cf #88). With `--with-db`, Drizzle's
+ * message for a failed query is `Failed query: <SQL>\nparams: <values>`, and
+ * the values are the caller's data (an email, a token). In each logged text,
+ * everything after the first `\nparams: ` that follows a `Failed query: ` is
+ * `[redacted]`; the SQL stays. A stack keeps its frames: each verbatim
+ * occurrence of the message loses only its own parameters. A stack without the
+ * message verbatim loses everything after `params: `.
+ */
+describe("a failed query's parameters", () => {
+	const FRAME_LIKE = "Failed query: select 1 where a = $1\nparams: a,b\n    at fake (x.ts:1:1)";
+
+	/** Case, logged text, what the log holds. */
+	const ROWS: [string, string, string][] = [
+		[
+			"a failed query",
+			"Failed query: select 1 where a = $1\nparams: ada@example.com",
+			"Failed query: select 1 where a = $1\nparams: [redacted]",
+		],
+		[
+			"parameters that look like a stack frame",
+			FRAME_LIKE,
+			"Failed query: select 1 where a = $1\nparams: [redacted]",
+		],
+		[
+			"a failed query after other text",
+			"wrapped: Failed query: x\nparams: y",
+			"wrapped: Failed query: x\nparams: [redacted]",
+		],
+		["no failed query", "no params: here", "no params: here"],
+		["params with no failed query", "a\nparams: y", "a\nparams: y"],
+		[
+			"params only before the failed query",
+			"a\nparams: y Failed query: x",
+			"a\nparams: y Failed query: x",
+		],
+		[
+			"a failed query without a params line",
+			"Failed query: x params: y",
+			"Failed query: x params: y",
+		],
+		["empty parameters", "Failed query: x\nparams: ", "Failed query: x\nparams: [redacted]"],
+		[
+			"params before and after",
+			"a\nparams: 1 Failed query: x\nparams: 2",
+			"a\nparams: 1 Failed query: x\nparams: [redacted]",
+		],
+		[
+			"two failed queries",
+			"Failed query: a\nparams: 1 Failed query: b\nparams: 2",
+			"Failed query: a\nparams: [redacted]",
+		],
+		[
+			"a second params line inside the parameters",
+			"Failed query: x\nparams: 1\nparams: 2",
+			"Failed query: x\nparams: [redacted]",
+		],
+		["a CRLF line break", "Failed query: x\r\nparams: y", "Failed query: x\r\nparams: [redacted]"],
+		[
+			"the whole text after a prefix",
+			"Error: Failed query: x\nparams: y",
+			"Error: Failed query: x\nparams: [redacted]",
+		],
+	];
+
+	describe.each(FIELDS)("in %s", (_field, thrown, text) => {
+		it.each(ROWS)("%s", async (_case, input, expected) => {
+			expect(text(await logAndRead(thrown(input)))).toBe(expected);
+		});
+	});
+
+	describe("a stack keeps its frames", () => {
+		const logStack = async (message: string, stack: string) =>
+			(await logAndRead(Object.assign(new Error(message), { stack }))).stack;
+
+		it.each([
+			[
+				"a failed query",
+				"Failed query: select 1 where a = $1\nparams: ada@example.com",
+				"ada@example.com",
+			],
+			["parameters that look like a stack frame", FRAME_LIKE, "a,b"],
+		])("%s: the stack holds no parameter", async (_case, message, parameter) => {
+			const error = new Error(message);
+			const original = String(error.stack);
+			const frames = original.slice(original.indexOf(message) + message.length);
+			expect(frames, "V8 wrote real frames after the message").toMatch(/^\n {4}at /);
+
+			const stack = String((await logAndRead(error)).stack);
+
+			expect(stack).toBe(`Error: Failed query: select 1 where a = $1\nparams: [redacted]${frames}`);
+			expect(stack).not.toContain(parameter);
+			expect(stack).not.toContain("at fake (x.ts:1:1)");
+		});
+
+		it("every verbatim occurrence of the message loses its parameters", async () => {
+			const message = "Failed query: x\nparams: y";
+			const stack = `Error: ${message}\n    at f (a.ts:1:1)\nError: ${message}\n    at g (b.ts:2:2)`;
+
+			expect(await logStack(message, stack)).toBe(
+				"Error: Failed query: x\nparams: [redacted]\n    at f (a.ts:1:1)\nError: Failed query: x\nparams: [redacted]\n    at g (b.ts:2:2)",
+			);
+		});
+
+		it("without the message verbatim, everything after params: goes", async () => {
+			const stack = "Error: other text\nFailed query: x\nparams: y\n    at f (a.ts:1:1)";
+
+			expect(await logStack("Failed query: x\nparams: z", stack)).toBe(
+				"Error: other text\nFailed query: x\nparams: [redacted]",
+			);
+		});
+
+		it("a failed query beside the message loses everything after its params", async () => {
+			const message = "Failed query: x\nparams: y";
+			const stack = `Error: ${message}\n    at f (a.ts:1:1)\nCaused by: Failed query: q\nparams: secret\n    at g (b.ts:2:2)`;
+
+			expect(await logStack(message, stack)).toBe(
+				"Error: Failed query: x\nparams: [redacted]\n    at f (a.ts:1:1)\nCaused by: Failed query: q\nparams: [redacted]",
+			);
+		});
+
+		it("a params line after the message counts: the message held a failed query", async () => {
+			const message = "Failed query: x\nparams: y";
+			const stack = `Error: ${message}\n    at f (a.ts:1:1)\nparams: z\n    at g (b.ts:2:2)`;
+
+			expect(await logStack(message, stack)).toBe(
+				"Error: Failed query: x\nparams: [redacted]\n    at f (a.ts:1:1)\nparams: [redacted]",
+			);
+		});
+
+		it("a failed query before the message loses everything after its params", async () => {
+			const message = "Failed query: x\nparams: y";
+			const stack = `Failed query: q\nparams: secret\nError: ${message}\n    at f (a.ts:1:1)`;
+
+			expect(await logStack(message, stack)).toBe("Failed query: q\nparams: [redacted]");
+		});
+
+		it("a message without a failed query leaves the stack to the general rule", async () => {
+			const stack = "Error: plain\n    at f (a.ts:1:1)";
+
+			expect(await logStack("plain", stack)).toBe(stack);
+		});
+	});
+
+	describe("together with secret redaction", () => {
+		const PASSWORD = { DATABASE_PASSWORD: "abcdefgh" };
+		const message = async (text: string, env: object = PASSWORD) =>
+			(await logAndRead(new Error(text), env)).message;
+
+		it("a secret among the parameters becomes one [redacted]", async () => {
+			expect(await message("Failed query: x\nparams: abcdefgh")).toBe(
+				"Failed query: x\nparams: [redacted]",
+			);
+		});
+
+		it("a secret in the SQL is redacted as before; the parameters too", async () => {
+			expect(await message("Failed query: abcdefgh\nparams: y")).toBe(
+				"Failed query: [redacted]\nparams: [redacted]",
+			);
+		});
+
+		it("a URL-encoded secret in the SQL is redacted as before; the parameters too", async () => {
+			expect(
+				await message("Failed query: 'pa%2Fss%23word1'\nparams: y", {
+					DATABASE_PASSWORD: "pa/ss#word1",
+				}),
+			).toBe("Failed query: '[redacted]'\nparams: [redacted]");
+		});
+
+		it("a secret across the params line joins the parameters' [redacted]", async () => {
+			expect(
+				await message("Failed query: x\nparams: y,z", { DATABASE_PASSWORD: "x\nparams: y" }),
+			).toBe("Failed query: [redacted]");
+		});
+
+		it("a secret that only touches the parameters stays a [redacted] of its own", async () => {
+			expect(
+				await message("Failed query: x\nparams: y", { DATABASE_PASSWORD: "x\nparams: " }),
+			).toBe("Failed query: [redacted][redacted]");
+		});
+
+		it("in a stack, the frames stay and the secret goes", async () => {
+			const text = "Failed query: x\nparams: y";
+			const stack = `Error: ${text}\n    at abcdefgh (a.ts:1:1)`;
+
+			expect((await logAndRead(Object.assign(new Error(text), { stack }), PASSWORD)).stack).toBe(
+				"Error: Failed query: x\nparams: [redacted]\n    at [redacted] (a.ts:1:1)",
+			);
+		});
+	});
+});
