@@ -1,3 +1,10 @@
+## [1.9.4](https://github.com/auditmos/astro-on-cf/compare/v1.9.3...v1.9.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api-errors:** log the error's cause in the unhandled_error record ([e2c2758](https://github.com/auditmos/astro-on-cf/commit/e2c275858e01f8369996b089b8b2db8173854d6a))
+
 ## [1.9.3](https://github.com/auditmos/astro-on-cf/compare/v1.9.2...v1.9.3) (2026-12-17)
 
 
