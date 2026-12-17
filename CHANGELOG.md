@@ -1,3 +1,10 @@
+## [1.9.3](https://github.com/auditmos/astro-on-cf/compare/v1.9.2...v1.9.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api-errors:** an AppError whose status is not 400–599 is the logged generic 500 ([e57d86b](https://github.com/auditmos/astro-on-cf/commit/e57d86bba64f74004d8aef1b369fa4b90ace307d))
+
 ## [1.9.2](https://github.com/auditmos/astro-on-cf/compare/v1.9.1...v1.9.2) (2026-12-17)
 
 
