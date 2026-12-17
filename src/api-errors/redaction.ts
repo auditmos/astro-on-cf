@@ -17,14 +17,23 @@ interface LoggedError {
 	name: string;
 	message: string;
 	stack?: string;
+	cause?: LoggedCause;
+}
+
+/** The error's `cause`, one level deep and without a stack. */
+interface LoggedCause {
+	name: string;
+	message: string;
+	code?: string;
 }
 
 /**
- * `{ name, message, stack? }`, every field a string without the secrets and
- * without a failed query's parameters. Each field is read on its own, so one
- * that cannot be read or printed (a throwing getter, a null-prototype object)
- * costs that field, not the record. `stack` is present only when it is a
- * non-empty string (owner, 2026-12-17), as in the three siblings.
+ * `{ name, message, stack?, cause? }`, every field a string without the
+ * secrets and without a failed query's parameters. Each field is read on its
+ * own, so one that cannot be read or printed (a throwing getter, a
+ * null-prototype object) costs that field, not the record. `stack` is present
+ * only when it is a non-empty string (owner, 2026-12-17), as in the three
+ * siblings; `cause` only when the error has one that can be read (2026-12-17).
  */
 export function describeThrown(thrown: unknown, env: object): LoggedError {
 	const secrets = secretsIn(env);
@@ -34,12 +43,31 @@ export function describeThrown(thrown: unknown, env: object): LoggedError {
 
 	const message = text(() => thrown.message);
 	const stack = attempt(() => thrown.stack, undefined);
+	const cause = attempt((): unknown => thrown.cause, undefined);
 	return {
 		name: redacted(errorName(thrown)),
 		message: redacted(message),
 		...(typeof stack === "string" && stack
 			? { stack: redacted(stack, stackParamSpans(stack, message)) }
 			: {}),
+		...(cause === undefined ? {} : { cause: describeCause(cause, redacted) }),
+	};
+}
+
+/**
+ * A Drizzle query error's own message holds only the SQL; the database's reason
+ * and its SQLSTATE (`23505`, `28P01`) are on its `cause`. `name` and `message`
+ * follow the error's own rule, `code` is kept when it is a string; a cause that
+ * is not an `Error` is a `NonError`. Its own `cause` and `stack` are not logged.
+ */
+function describeCause(cause: unknown, redacted: (logged: string) => string): LoggedCause {
+	if (!isError(cause)) return { name: "NonError", message: redacted(text(() => cause)) };
+
+	const code = attempt((): unknown => Reflect.get(cause, "code"), undefined);
+	return {
+		name: redacted(errorName(cause)),
+		message: redacted(text(() => cause.message)),
+		...(typeof code === "string" ? { code: redacted(code) } : {}),
 	};
 }
 
