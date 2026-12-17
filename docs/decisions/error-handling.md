@@ -14,7 +14,9 @@
 1. **One error body.** Every error an API route answers is JSON
    `{ error, code, field?, requestId }`. `error` is safe to show a user; clients
    branch on `code`, never on `error`; `field` is the dot path of the input at
-   fault; `requestId` equals the `X-Request-Id` header and the log record's.
+   fault, present whenever it is a string, `""` included (owner, 2026-12-17,
+   for all four templates); `requestId` equals the `X-Request-Id` header and
+   the log record's.
 2. **Codes.** `VALIDATION` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403,
    `NOT_FOUND` 404, `CONFLICT` 409, `RATE_LIMITED` 429, `BAD_REQUEST` other 4xx,
    `INTERNAL` 5xx. A template may add domain codes to `ErrorCode`; it never
@@ -26,14 +28,17 @@
    scaffolded into `src/db/errors.ts`. App source has no other class extending
    `Error`.
 4. **One renderer.** Domain modules return `Result<T>` and never throw it.
-   Endpoints `unwrap`. Exactly one function writes error bodies: `withApiErrors`
+   Endpoints `unwrap`. A middleware throws an `AppError` and never writes error
+   JSON; one added beside the renderer runs after it in `sequence()`, so its
+   throw reaches it. Exactly one function writes error bodies: `withApiErrors`
    in `src/api-errors/`, called from `src/middleware.ts`.
 5. **Validation.** 400 `VALIDATION` with the first failing issue's own message
    and `field` = its path joined by `.` (omitted when the path is empty). Never
    Zod's `error.message` or its pretty-printed summary of every issue.
 6. **Unexpected errors** are logged once as
    `console.error(JSON.stringify({ message: "unhandled_error", requestId, method, route, error: { name, message, stack } }))`,
-   with `route` the matched route pattern. `error.name` is the error's own
+   with `route` the matched route pattern (`context.routePattern`,
+   `/api/users/[id]`), never the URL. `error.name` is the error's own
    `name`; its constructor's name when that is empty, not a string, unreadable
    or `"Error"` (so a Drizzle failed query logs as `DrizzleQueryError`); else
    `"Error"`. A thrown non-`Error` logs as `{ name: "NonError", message }`.
@@ -73,7 +78,9 @@
    response, successes included.
 8. **Server functions** are TanStack Start's; this template has none.
 9. **Lint.** `no-raw-throw` (app source, tests exempt) and `no-then-chains`
-   report through `register_diagnostic` (#33).
+   report through `register_diagnostic` (#33), and
+   `scripts/biome-plugins.test.ts` proves each reports on a probe. Biome skips
+   `.astro` files, so neither reaches a page's frontmatter.
 
 **This template's adaptation:**
 
@@ -172,9 +179,10 @@ what a reader of the log needs, the values are the caller's data.
 
 - **The API grows past ten endpoints or needs shared route middleware** (auth,
   rate limits). Mount Hono under `src/pages/api/[...slug].ts`, move the
-  renderer to `onError` as in hono-on-cf, map `HTTPException` per contract
-  point 2, and answer an unknown route with the contract's JSON 404 as the
-  Hono siblings do.
+  renderer to `onError` as in hono-on-cf (Hono's default handler catches every
+  thrown `Error` first, logs it raw and answers a text 500), map
+  `HTTPException` per contract point 2, and answer an unknown route with the
+  contract's JSON 404 as the Hono siblings do.
 - **A frontend in this app calls the API.** Add `ApiError` and `toApiError`
   from tstack-on-cf so the UI branches on `code` and `field`.
 - **A proxy in front of the Worker forwards untrusted `X-Request-Id` headers

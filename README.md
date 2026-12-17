@@ -172,7 +172,7 @@ Every deploy command names its environment, and there is deliberately no environ
 Re-run `pnpm run init-project --with-db` (or pass the flag the first time) to scaffold:
 
 - `drizzle-{dev,staging,production}.config.ts`
-- `src/db/{client,health,schema.ts,setup.ts}`
+- `src/db/{setup.ts,errors.ts,schema.ts,index.ts}` (`getDb()` throws `InvariantError` before `initDatabase()`; `errors.ts` holds `isUniqueViolation`) and `src/db/migrations/{dev,staging,production}/`
 - `db:*` scripts wired through `@dotenvx/dotenvx`
 - `DATABASE_HOST/USERNAME/PASSWORD` keys in every `.dev.vars{,.staging,.production}.example`
 
