@@ -100,6 +100,22 @@ describe("withApiErrors", () => {
 			expect(body).not.toHaveProperty("field");
 			expect(consoleError).not.toHaveBeenCalled();
 		});
+
+		// `field` is present whenever it is a string, `""` included (owner, 2026-12-17).
+		it('keeps field: "" in the body', async () => {
+			const { response, requestId, body } = await render(
+				throwing(new AppError("Invalid input", "VALIDATION", 400, "")),
+			);
+
+			expect(response.status).toBe(400);
+			expect(body).toStrictEqual({
+				error: "Invalid input",
+				code: "VALIDATION",
+				field: "",
+				requestId,
+			});
+			expect(consoleError).not.toHaveBeenCalled();
+		});
 	});
 
 	describe("anything else", () => {
@@ -402,7 +418,7 @@ describe("withApiErrors", () => {
 		});
 
 		it.each(
-			[400, 499, 500, 599].flatMap((status) =>
+			[400, 499, 500, 503, 599].flatMap((status) =>
 				ENVS.map(([envLabel, env]) => [status, envLabel, env] as const),
 			),
 		)("renders an AppError with status %s with %s, unlogged", async (status, _env, env) => {
