@@ -84,6 +84,12 @@ describe("no-raw-throw plugin", () => {
 		'throw new EvalError("boom")',
 		'throw new URIError("boom")',
 		'throw new AggregateError([cause], "boom")',
+		// The class reached through `globalThis`, `self` or `window` (2026-12-17).
+		'throw new globalThis.Error("boom")',
+		'throw globalThis.TypeError("boom")',
+		"throw new self.RangeError()",
+		"throw new globalThis.Error",
+		'throw new window.AggregateError([cause], "boom")',
 	])("rejects `%s` in src/", (statement) => {
 		expect(diagnostics("src/probe.ts", throwing(statement), "plugin")).toEqual([
 			{
@@ -97,6 +103,8 @@ describe("no-raw-throw plugin", () => {
 		'throw new AppError("boom", "INTERNAL", 500)',
 		'throw new InvariantError("boom")',
 		"throw cause",
+		'throw new errors.Error("boom")',
+		'throw new globalThis.Other("boom")',
 	])("accepts `%s` in src/", (statement) => {
 		expect(diagnostics("src/probe.ts", throwing(statement), "plugin")).toEqual([]);
 	});
@@ -125,6 +133,13 @@ describe("no-error-subclass plugin", () => {
 		"class A extends InvariantError {}",
 		"class A extends ApiError {}",
 		"class A extends HTTPException {}",
+		// The same classes reached through `globalThis`, `self` or `window` (2026-12-17).
+		"class A extends globalThis.Error {}",
+		"class A extends self.TypeError {}",
+		"class A extends window.AppError {}",
+		"export abstract class A<T> extends globalThis.Error {\n\tvalue?: T;\n}",
+		"export const A = class extends globalThis.Error {};",
+		"export const A = class Named extends self.RangeError {};",
 	])("rejects `%s` in src/", (source) => {
 		expect(diagnostics("src/probe.ts", `${source}\n`, "plugin")).toEqual([
 			{
@@ -136,12 +151,14 @@ describe("no-error-subclass plugin", () => {
 		]);
 	});
 
-	it.each(["export class A {}", "export class A extends Base {}"])(
-		"accepts `%s` in src/",
-		(source) => {
-			expect(diagnostics("src/probe.ts", `${source}\n`, "plugin")).toEqual([]);
-		},
-	);
+	it.each([
+		"export class A {}",
+		"export class A extends Base {}",
+		"export class A extends errors.Error {}",
+		"export class A extends globalThis.Other {}",
+	])("accepts `%s` in src/", (source) => {
+		expect(diagnostics("src/probe.ts", `${source}\n`, "plugin")).toEqual([]);
+	});
 
 	it.each([
 		["src/core/errors.ts", "the errors module defines the classes"],
