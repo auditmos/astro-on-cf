@@ -135,3 +135,130 @@ describe("redaction", () => {
 		});
 	});
 });
+
+/** The logged `error` for `thrown`, after asserting the generic 500 and one record. */
+async function logAndRead(thrown: unknown, env: object = {}): Promise<Record<string, unknown>> {
+	await render(throwing(thrown), env);
+	return loggedRecord().error;
+}
+
+/** Every place a logged text comes from: what is thrown, and where its text lands. */
+const FIELDS: [string, (input: string) => unknown, (logged: Record<string, unknown>) => unknown][] =
+	[
+		["error.message", (input) => new Error(input), (e) => e.message],
+		["error.name", (input) => Object.assign(new Error("x"), { name: input }), (e) => e.name],
+		["error.stack", (input) => Object.assign(new Error("x"), { stack: input }), (e) => e.stack],
+		["a thrown string", (input) => input, (e) => (e.name === "NonError" ? e.message : e)],
+	];
+
+/**
+ * Overlapping secrets (saas-on-cf #81): every character of a logged text that
+ * belongs to an occurrence of a secret, in either form, is redacted. Occurrences
+ * are found on the original text, overlapping occurrences of one value included;
+ * those that share a character become one `[redacted]`, those that only touch
+ * stay separate.
+ */
+describe("overlapping secrets", () => {
+	/** The keys `undefined` leaves unset are left out of `env`. */
+	function envOf(values: [string, string | undefined][]): Record<string, string> {
+		const env: Record<string, string> = {};
+		for (const [key, value] of values) if (value !== undefined) env[key] = value;
+		return env;
+	}
+
+	/** Case, A, B, input, logged text; `undefined` is unset. */
+	const ROWS: [string, string | undefined, string | undefined, string, string][] = [
+		[
+			"a tail past the first",
+			"abcdefgh12345678",
+			"12345678ijklmnop",
+			"abcdefgh12345678ijklmnop",
+			"[redacted]",
+		],
+		["prefix", "abcdefgh", "abcdefgh-tail", "tok abcdefgh-tail", "tok [redacted]"],
+		["middle", "cdefghij", "abcdefghijkl", "tok abcdefghijkl", "tok [redacted]"],
+		["suffix", "efghijkl", "abcdefghijkl", "tok abcdefghijkl", "tok [redacted]"],
+		["partial overlap", "abcdefgh", "efghIJKL", "tok abcdefghIJKL", "tok [redacted]"],
+		["overlaps itself", undefined, "abababab", "tok ababababab", "tok [redacted]"],
+		["same value twice", "abcdefgh", "abcdefgh", "tok abcdefgh", "tok [redacted]"],
+		["touching", "abcdefgh", "IJKLMNOP", "tok abcdefghIJKLMNOP", "tok [redacted][redacted]"],
+		[
+			"one value repeated",
+			"abcdefgh",
+			undefined,
+			"abcdefgh abcdefghabcdefgh",
+			"[redacted] [redacted][redacted]",
+		],
+		["no occurrence", "abcdefgh", "efghIJKL", "tok abcdefgIJKL", "tok abcdefgIJKL"],
+		["the whole text", "abcdefgh", "efghIJKL", "abcdefghIJKL", "[redacted]"],
+		["at the start", "abcdefgh", "efghIJKL", "abcdefghIJKL tok", "[redacted] tok"],
+		[
+			"contained and also alone",
+			"cdefghij",
+			"abcdefghijkl",
+			"abcdefghijkl cdefghij",
+			"[redacted] [redacted]",
+		],
+		[
+			"an overlap, then a touching occurrence",
+			"abcdefgh",
+			"efghIJKL",
+			"abcdefghIJKLabcdefgh",
+			"[redacted][redacted]",
+		],
+		[
+			"overlapping a value that overlaps itself",
+			"babIJKLM",
+			"abababab",
+			"tok abababababIJKLM tok",
+			"tok [redacted] tok",
+		],
+		["matched on the original text only", "abcdefgh", "redacted", "tok abcdefgh", "tok [redacted]"],
+		[
+			"an encoded form overlapping a value",
+			"p@ss/word",
+			"%2Fword-user",
+			"u p%40ss%2Fword-user",
+			"u [redacted]",
+		],
+		[
+			"an encoded form touching a value",
+			"p@ss/word",
+			"IJKLMNOP",
+			"u p%40ss%2FwordIJKLMNOP",
+			"u [redacted][redacted]",
+		],
+	];
+
+	it.each([
+		["abcdefgh", "IJKLMNOP", "efghIJKL"],
+		["abcdefgh", "efghIJKL", "IJKLMNOP"],
+		["IJKLMNOP", "abcdefgh", "efghIJKL"],
+		["IJKLMNOP", "efghIJKL", "abcdefgh"],
+		["efghIJKL", "abcdefgh", "IJKLMNOP"],
+		["efghIJKL", "IJKLMNOP", "abcdefgh"],
+	])("joins two touching occurrences that a third overlaps: %s, %s, %s", async (a, b, c) => {
+		const env = { DATABASE_USERNAME: a, DATABASE_PASSWORD: b, DATABASE_HOST: c };
+
+		expect((await logAndRead(new Error("tok abcdefghIJKLMNOP"), env)).message).toBe(
+			"tok [redacted]",
+		);
+	});
+
+	/** `SECRET_ENV_NAMES` lists DATABASE_USERNAME, DATABASE_PASSWORD, DATABASE_HOST in that order. */
+	describe.each([
+		["A in DATABASE_USERNAME, B in DATABASE_PASSWORD", "DATABASE_USERNAME", "DATABASE_PASSWORD"],
+		["A in DATABASE_HOST, B in DATABASE_USERNAME", "DATABASE_HOST", "DATABASE_USERNAME"],
+	])("%s", (_order, keyA, keyB) => {
+		describe.each(FIELDS)("in %s", (_field, thrown, text) => {
+			it.each(ROWS)("%s", async (_case, a, b, input, expected) => {
+				const env = envOf([
+					[keyA, a],
+					[keyB, b],
+				]);
+
+				expect(text(await logAndRead(thrown(input), env))).toBe(expected);
+			});
+		});
+	});
+});

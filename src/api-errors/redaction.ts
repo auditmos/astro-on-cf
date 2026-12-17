@@ -68,8 +68,7 @@ function attempt<T>(read: () => T, fallback: T): T {
 /**
  * Each secret value long enough to redact safely, as written and as
  * `encodeURIComponent` puts it into the generated connection URL (`DB_SETUP_TS`);
- * only as written when that throws (a lone surrogate). Longest first, so a form
- * inside another cannot leak its rest.
+ * only as written when that throws (a lone surrogate).
  */
 function secretsIn(env: object): string[] {
 	const forms = SECRET_ENV_NAMES.map((name): unknown => Reflect.get(env, name))
@@ -77,9 +76,43 @@ function secretsIn(env: object): string[] {
 			(value): value is string => typeof value === "string" && value.length >= MIN_SECRET_LENGTH,
 		)
 		.flatMap((value) => [value, attempt(() => encodeURIComponent(value), value)]);
-	return [...new Set(forms)].sort((a, b) => b.length - a.length);
+	return [...new Set(forms)];
 }
 
+/** A half-open range of a text's characters, `[start, end)`. */
+interface Span {
+	start: number;
+	end: number;
+}
+
+/**
+ * Every character that belongs to an occurrence of a secret is redacted.
+ * Occurrences are found on the original text, overlapping ones of one value
+ * included, so replacing one secret can never hide the rest of another. Spans
+ * that share a character become one `[redacted]`; spans that only touch stay
+ * separate.
+ */
 function redact(text: string, secrets: readonly string[]): string {
-	return secrets.reduce((redacted, secret) => redacted.replaceAll(secret, REDACTED), text);
+	const spans: Span[] = [];
+	for (const secret of secrets) {
+		for (let at = text.indexOf(secret); at !== -1; at = text.indexOf(secret, at + 1)) {
+			spans.push({ start: at, end: at + secret.length });
+		}
+	}
+	spans.sort((a, b) => a.start - b.start);
+
+	const merged: Span[] = [];
+	for (const span of spans) {
+		const last = merged.at(-1);
+		if (last && span.start < last.end) last.end = Math.max(last.end, span.end);
+		else merged.push({ ...span });
+	}
+
+	let out = "";
+	let from = 0;
+	for (const { start, end } of merged) {
+		out += `${text.slice(from, start)}${REDACTED}`;
+		from = end;
+	}
+	return out + text.slice(from);
 }
