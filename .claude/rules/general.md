@@ -1,6 +1,6 @@
 # Universal TypeScript Rules
 
-Biome and `tsc` already enforce: no explicit `any` (`noExplicitAny`), no `@ts-ignore` (`noTsIgnore`), guarded index access (`noUncheckedIndexedAccess`), no `throw new Error(...)` in `src/` outside tests (`no-raw-throw` plugin), no `.then()` chains anywhere (`no-then-chains` plugin). Fix the cause; never silence them.
+Biome and `tsc` already enforce: no explicit `any` (`noExplicitAny`), no `@ts-ignore` (`noTsIgnore`), guarded index access (`noUncheckedIndexedAccess`), no `throw new Error(…)` or `throw Error(…)`, with any arguments, nor the same for a built-in subclass (`TypeError`, `RangeError` …), in `src/` outside tests (`no-raw-throw` plugin), no class extending `Error`, a built-in subclass, `AppError` or `InvariantError` in `src/` outside tests and outside `src/core/errors.ts` (`no-error-subclass` plugin), no `.then()` chains anywhere (`no-then-chains` plugin), no `console` call in app source, where only the error renderer's one record carries a `biome-ignore` (`noConsole`). Biome skips `.astro` files, so in a page's frontmatter only review enforces the Biome rules. Fix the cause; never silence them.
 
 ## Type Safety
 

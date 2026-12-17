@@ -261,8 +261,12 @@ describe(".claude/rules/general.md", () => {
 		"(`noExplicitAny`)",
 		"(`noTsIgnore`)",
 		"(`noUncheckedIndexedAccess`)",
+		"`throw Error(…)`, with any arguments, nor the same for a built-in subclass",
 		"in `src/` outside tests (`no-raw-throw` plugin)",
+		"outside tests and outside `src/core/errors.ts` (`no-error-subclass` plugin)",
 		"anywhere (`no-then-chains` plugin)",
+		"only the error renderer's one record carries a `biome-ignore` (`noConsole`)",
+		"Biome skips `.astro` files",
 	])("opens by naming %s", (ban) => {
 		expect(opening).toMatch(/^Biome and `tsc` already enforce:/);
 		expect(opening).toContain(ban);

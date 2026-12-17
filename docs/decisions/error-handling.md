@@ -26,7 +26,7 @@
    an `AppError`, so a logged generic 500), `Result<T>` and `unwrap`. With
    `--with-db`, `isUniqueViolation` (Postgres `23505` on `error.cause.code`) is
    scaffolded into `src/db/errors.ts`. App source has no other class extending
-   `Error`.
+   `Error` (`no-error-subclass`, point 9).
 4. **One renderer.** Domain modules return `Result<T>` and never throw it.
    Endpoints `unwrap`. A middleware throws an `AppError` and never writes error
    JSON; one added beside the renderer runs after it in `sequence()`, so its
@@ -41,7 +41,9 @@
    `/api/users/[id]`), never the URL. `error.name` is the error's own
    `name`; its constructor's name when that is empty, not a string, unreadable
    or `"Error"` (so a Drizzle failed query logs as `DrizzleQueryError`); else
-   `"Error"`. A thrown non-`Error` logs as `{ name: "NonError", message }`.
+   `"Error"`. **(2026-12-17)** A thrown value that is not an `Error` is logged
+   with `error: { name: "NonError", message }` (its text, redacted) and
+   answered as the generic 500.
    `error.stack` is there only when the error's `stack` is a non-empty string;
    an empty, missing, non-string or unreadable one leaves the key out, never
    `stack: ""` (owner, 2026-12-17, for all four templates; until then an empty
@@ -65,22 +67,38 @@
      after `params: `. Parameter spans merge with secret spans in the same pass.
 
    The answer is 500
-   `{ error: "Internal server error", code: "INTERNAL", requestId }`. An
-   `AppError` is rendered and never logged, whatever its status (owner,
-   2026-12-17, for all four templates), as long as `Response` accepts that
-   status with a body (200–599 except 204, 205, 304) and the body serialises.
-   One it refuses is wrong code: the logged generic 500. The renderer never
-   throws, whatever was thrown, so every `/api` error is JSON with
-   `X-Request-Id` and the security headers.
+   `{ error: "Internal server error", code: "INTERNAL", requestId }`.
+
+   - An `AppError` whose status is an integer from 400 to 599 is never logged,
+     a 5xx included.
+   - **(2026-12-17)** An `AppError` whose status is not an integer from 400 to
+     599 (e.g. 600, 200, 302) is a wiring mistake, like an `InvariantError`:
+     the renderer logs the record and answers the generic 500 `INTERNAL`. So
+     is one whose body will not serialise. Until 2026-12-17 any status
+     `Response` accepts with a body (200–599 except 204, 205, 304) was sent as
+     is, so an `AppError` with status 200 answered a success.
+
+   The renderer never throws, whatever was thrown, so every `/api` error is
+   JSON with `X-Request-Id` and the security headers.
 7. **Request id.** A caller's `X-Request-Id` is kept when it is 1–255 characters
    of `[A-Za-z0-9_=-]`; otherwise Cloudflare's `cf-ray`, else
    `crypto.randomUUID()`. It is echoed as `X-Request-Id` on every `/api`
    response, successes included.
 8. **Server functions** are TanStack Start's; this template has none.
-9. **Lint.** `no-raw-throw` (app source, tests exempt) and `no-then-chains`
-   report through `register_diagnostic` (#33), and
-   `scripts/biome-plugins.test.ts` proves each reports on a probe. Biome skips
-   `.astro` files, so neither reaches a page's frontmatter.
+9. **Lint.** **(2026-12-17)** `no-raw-throw` (app source, tests exempt)
+   reports `throw new Error(…)` and `throw Error(…)` with any arguments, and
+   the same for the built-in subclasses (`TypeError`, `RangeError`,
+   `SyntaxError`, `ReferenceError`, `EvalError`, `URIError`,
+   `AggregateError`). `no-error-subclass` (app source except
+   `src/core/errors.ts`, tests exempt) reports a class that extends `Error`, a
+   built-in subclass, or one of the contract's error classes (`AppError`,
+   `InvariantError`, `ApiError`, `HTTPException`). `no-then-chains`
+   (everywhere). Biome's `noConsole` is an error in app source; only the
+   renderer in `src/api-errors/` carries a `biome-ignore`. Each plugin calls
+   `register_diagnostic` (#33), and `scripts/biome-plugins.test.ts` proves it
+   reports on a probe of every form it covers and stays silent on the allowed
+   forms. Biome skips `.astro` files, so none of these reaches a page's
+   frontmatter; there only review does.
 
 **This template's adaptation:**
 
@@ -98,6 +116,10 @@
   a schema itself.
 - **No `ApiError` or `toApiError`.** No frontend calls this API.
 - **No `HTTPException` mapping.** Astro has none.
+- **No Hono, so none of the contract's Hono-only parts.** No
+  `no-middleware-json-response` plugin and no middleware that hands a thrown
+  non-`Error` to `onError`: `withApiErrors` catches whatever `next()` rejects
+  with, an `Error` or not.
 
 **Out of scope, unchanged:**
 
