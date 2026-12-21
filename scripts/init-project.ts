@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 import {
 	addKnipEntries,
 	addSecrets,
@@ -176,7 +177,7 @@ function appendVarsBody(file: string, body: string): "appended" | "skipped" | "n
 	const target = abs(file);
 	if (!fs.existsSync(target)) return "no-target";
 	const current = fs.readFileSync(target, "utf-8");
-	if (current.includes("DATABASE_HOST")) return "skipped";
+	if (Object.hasOwn(parseEnv(current), "DATABASE_HOST")) return "skipped";
 	const sep = current.endsWith("\n") ? "" : "\n";
 	fs.writeFileSync(target, `${current}${sep}${body}`, "utf-8");
 	return "appended";

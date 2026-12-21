@@ -1,6 +1,3 @@
 # Local dev secrets — copy this to `.dev.vars` and fill in.
 # Read by `pnpm dev`, and by `dotenvx run -f .dev.vars -- <cmd>` with --with-db.
-# Only secrets declared in cloudflare.config.ts reach the Worker.
-#
-# Add DATABASE_HOST / DATABASE_USERNAME / DATABASE_PASSWORD below if you
-# ran `pnpm run init-project --with-db`.
+# Declare every key in cloudflare.config.ts: `pnpm dev` drops one that is not.

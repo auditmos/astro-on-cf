@@ -159,6 +159,19 @@ describe("init-project --with-db", { timeout: 30_000 }, () => {
 		expect(read("cloudflare.config.ts")).toBe(expected);
 	});
 
+	it("adds the credentials to a .dev.vars whose comment already names them, once", async () => {
+		const comment = "# Fill DATABASE_HOST below.\n";
+		const expected = `${comment}DATABASE_HOST=""\nDATABASE_USERNAME=""\nDATABASE_PASSWORD=""\n`;
+		writeFileSync(join(sandbox, ".dev.vars.example"), comment);
+
+		for (const mark of ["✓ .dev.vars (appended)", "· .dev.vars (skipped)"]) {
+			const run = await initProject(["--with-db"], ["my-app"]);
+			expect(run.stdout).toContain(mark);
+			expect(read(".dev.vars.example")).toBe(expected);
+			expect(read(".dev.vars")).toBe(expected);
+		}
+	});
+
 	it("names the secrets to declare by hand when the config is not laid out as expected", async () => {
 		writeFileSync(join(sandbox, "cloudflare.config.ts"), "export default {};\n");
 
