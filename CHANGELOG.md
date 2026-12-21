@@ -1,3 +1,20 @@
+# [2.0.0](https://github.com/auditmos/astro-on-cf/compare/v1.9.4...v2.0.0) (2026-12-21)
+
+
+### Features
+
+* **cloudflare:** move from Wrangler to cf and the adapter 15 ([b12e652](https://github.com/auditmos/astro-on-cf/commit/b12e652d80776d430dffb399b56e916749bc73d9)), closes [#41](https://github.com/auditmos/astro-on-cf/issues/41)
+* **deps:** upgrade to Astro 7 and the Cloudflare adapter 14 ([e642c90](https://github.com/auditmos/astro-on-cf/commit/e642c90e3c22d99c0032312934f46af7cd777460)), closes [#30](https://github.com/auditmos/astro-on-cf/issues/30)
+
+
+### BREAKING CHANGES
+
+* **cloudflare:** the config is cloudflare.config.ts and the CLI is cf, which
+needs its own `pnpm cf auth login`. Secrets must be declared in the config's
+`secrets` to reach the Worker. .dev.vars.production is now .dev.vars.prod:
+--mode picks the file, and setting CLOUDFLARE_ENV no longer does. Builds and
+deploys fail without --mode dev, staging or prod.
+
 ## [1.9.4](https://github.com/auditmos/astro-on-cf/compare/v1.9.3...v1.9.4) (2026-12-17)
 
 
