@@ -68,8 +68,10 @@ export default defineConfig({
 		// test's Node-only dependency (execa) then stops `astro dev` from starting. Set
 		// per environment: the adapter does not forward a top-level `entries`.
 		environments: { ssr: { optimizeDeps: { entries: ["!src/**/*.test.ts"] } } },
-		// Emits .mjs.map alongside the Worker bundle. `cf deploy` uploads every map in
-		// the build output, so production stack traces resolve to source.
+		// Emits .mjs.map alongside the Worker bundle, and `cf deploy` uploads every map.
+		// Workers Logs and `cf observability tail` still print bundled positions (tried on
+		// a live Worker, 2026-12-21): look one up in the .mjs.map of the same build, under
+		// .cloudflare/output.
 		build: { sourcemap: true },
 	},
 });
