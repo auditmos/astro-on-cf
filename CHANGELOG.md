@@ -1,3 +1,5 @@
+## [2.0.1](https://github.com/auditmos/astro-on-cf/compare/v2.0.0...v2.0.1) (2026-12-21)
+
 # [2.0.0](https://github.com/auditmos/astro-on-cf/compare/v1.9.4...v2.0.0) (2026-12-21)
 
 
