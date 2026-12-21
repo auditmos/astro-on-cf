@@ -1,3 +1,10 @@
+# [3.1.0](https://github.com/auditmos/astro-on-cf/compare/v3.0.0...v3.1.0) (2026-12-21)
+
+
+### Features
+
+* **pages:** add a 500 page ([af06ed8](https://github.com/auditmos/astro-on-cf/commit/af06ed8f1b68b7542381c137245af266422bc472))
+
 # [3.0.0](https://github.com/auditmos/astro-on-cf/compare/v2.1.0...v3.0.0) (2026-12-21)
 
 
