@@ -254,6 +254,12 @@ function mergeSecrets(file: string): MergeResult | "missing" {
 	return result;
 }
 
+/** Prints a merge's result, and `byHand` when the file was missing or not recognised. */
+function reportMerge(file: string, result: MergeResult | "missing", byHand: string): void {
+	console.log(`      ${symbolFor(result)} ${file} (${result})`);
+	if (result !== "merged" && result !== "skipped") console.log(`        ${byHand}`);
+}
+
 // ── steps ────────────────────────────────────────────────────────────
 
 function stepRename(name: string): void {
@@ -290,18 +296,17 @@ function stepScaffoldDb(): void {
 		console.log(`      ${result === "created" ? "✓" : "·"} ${rel} (${result})`);
 	}
 
-	const knip = mergeKnipEntries(KNIP_CONFIG);
-	console.log(`      ${symbolFor(knip)} ${KNIP_CONFIG} (${knip})`);
-	if (knip !== "merged" && knip !== "skipped") {
-		const entries = DB_KNIP_ENTRIES.map((entry) => `"${entry}"`).join(" and ");
-		console.log(`        add ${entries} to its "entry" array by hand`);
-	}
-
-	const secrets = mergeSecrets(WORKER_CONFIG);
-	console.log(`      ${symbolFor(secrets)} ${WORKER_CONFIG} (${secrets})`);
-	if (secrets !== "merged" && secrets !== "skipped") {
-		console.log(`        declare ${DB_SECRETS.join(", ")} in it with bindings.secret() by hand`);
-	}
+	const entries = DB_KNIP_ENTRIES.map((entry) => `"${entry}"`).join(" and ");
+	reportMerge(
+		KNIP_CONFIG,
+		mergeKnipEntries(KNIP_CONFIG),
+		`add ${entries} to its "entry" array by hand`,
+	);
+	reportMerge(
+		WORKER_CONFIG,
+		mergeSecrets(WORKER_CONFIG),
+		`declare ${DB_SECRETS.join(", ")} in it with bindings.secret() by hand`,
+	);
 
 	for (const target of [
 		".dev.vars.example",
