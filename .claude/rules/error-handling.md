@@ -45,7 +45,7 @@ Domain modules return `Result<T>` for every failure a caller should expect, and 
 - Every `/api` response carries `X-Request-Id`, equal to the body's `requestId` and the record's. `src/api-errors/` draws it once per request: the caller's when it is 1–255 characters of `[A-Za-z0-9_=-]`, else `cf-ray`, else `crypto.randomUUID()`. Nothing else computes one
 - A middleware you add (auth, say) goes after the renderer in `sequence()` from `astro:middleware`, so its thrown `AppError` reaches `withApiErrors`. One placed before it, or one that returns its own error `Response`, bypasses the contract
 - Validation: the module's Zod `safeParse` fails → `AppError` with the first issue's own message, `"VALIDATION"`, 400, and `field` = the issue's path joined by `.` (`undefined` when the path is empty). Never Zod's `error.message` or its pretty-printed summary
-- Pages outside `/api` keep Astro's error page
+- Pages outside `/api` keep Astro's error page: Astro logs the error and answers with `src/pages/500.astro`, which shows nothing of it. Keep that page free of data fetching: if it throws too, the visitor gets an empty 500
 - An unknown `/api` path or an unhandled method keeps Astro's HTML 404, with `X-Request-Id`. Deliberate: the Hono siblings answer the contract's JSON 404 `NOT_FOUND` there; this template does not
 - Postgres errors (with `--with-db`): `.claude/rules/db/drizzle-errors.md`
 

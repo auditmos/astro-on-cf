@@ -69,6 +69,7 @@ CI publishes the client asset report in the job summary after each build. It cou
 src/
 ├── pages/                       # File-based routes
 │   ├── index.astro              # Landing page
+│   ├── 500.astro                # Shown when a page throws; /api errors stay JSON
 │   ├── sitemap.xml.ts           # Sitemap route (SSR — nothing here is prerendered)
 │   ├── robots.txt.ts            # Robots route, pointing at the sitemap
 │   └── api/                     # API endpoints (./api/<name>.ts)

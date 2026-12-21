@@ -1,0 +1,19 @@
+---
+// Astro answers with this page when another one throws. The error is in the Worker's
+// log and is never shown here. Fetch no data: if this page throws too, the visitor
+// gets an empty 500.
+import Layout from "@/layouts/Layout.astro";
+---
+
+<Layout title="Something went wrong" description="This page could not be shown.">
+	<main class="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-16">
+		<p class="mb-3 font-mono text-xs uppercase tracking-widest text-neutral-400">Error 500</p>
+		<h1 class="mb-4 text-4xl font-semibold tracking-tight sm:text-5xl">Something went wrong</h1>
+		<p class="mb-8 max-w-prose text-neutral-400">
+			This page could not be shown. The problem is on our side. Please try again in a moment.
+		</p>
+		<p class="text-sm">
+			<a class="text-neutral-200 underline underline-offset-4 hover:text-white" href="/">Go to the home page</a>
+		</p>
+	</main>
+</Layout>

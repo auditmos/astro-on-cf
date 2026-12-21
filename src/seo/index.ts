@@ -51,6 +51,9 @@ const SITEMAP_PATH = "sitemap.xml";
  */
 const UNROUTED = /(^|\/)_|\[/;
 
+/** Astro answers a missing page with `404` and a failed one with `500`; neither is a place to visit. */
+const STATUS_PAGE = /^\.\/(404|500)\.(astro|md|mdx)$/;
+
 function originOf({ site, url }: SiteContext): URL {
 	return site ?? new URL(url.origin);
 }
@@ -62,7 +65,7 @@ function originOf({ site, url }: SiteContext): URL {
  * relative to it, extension included.
  */
 function routeOf(pageFile: string): string | undefined {
-	if (UNROUTED.test(pageFile)) return undefined;
+	if (UNROUTED.test(pageFile) || STATUS_PAGE.test(pageFile)) return undefined;
 
 	const route = pageFile
 		.replace(/^\.\//, "")

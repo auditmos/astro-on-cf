@@ -68,6 +68,15 @@ describe("renderSitemap", () => {
 		expect(sitemap).not.toContain("_draft");
 	});
 
+	it("lists no status page, but does list a page that only shares its name", () => {
+		const pageFiles = ["./index.astro", "./404.astro", "./500.astro", "./rooms/500.astro"];
+
+		expect(locsIn(renderSitemap({ site: SITE, url: REQUEST, pageFiles }))).toEqual([
+			"https://example.com/",
+			"https://example.com/rooms/500",
+		]);
+	});
+
 	it("falls back to the requested origin when no site is configured", () => {
 		const fallback = renderSitemap({ site: undefined, url: REQUEST, pageFiles: ["./index.astro"] });
 
