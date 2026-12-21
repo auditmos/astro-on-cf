@@ -215,7 +215,7 @@ Same conventions as `tstack-on-cf` and `hono-on-cf`: domain-per-folder, narrow p
 
 This template is set up for agent-assisted development:
 
-- `CLAUDE.md` → symlink to `AGENTS.md` — project-wide agent guide.
+- `AGENTS.md` — project-wide agent guide. Claude Code reads it from version 2.1.277 on, as long as there is no `CLAUDE.md` beside it or in a folder above.
 - `.claude/rules/` — topic rules (`general.md`, `deep-modules.md`, `error-handling.md`, `atomic-imports.md`, `frontend/astro.md`, `api/astro-endpoints.md`) that load in every session, plus `cloudflare-deployment.md`, `frontend/tailwind-v4.md` and `db/drizzle-errors.md`, scoped by a `paths:` header to the files they concern.
 - `/docs` — single source of truth for business requirements / design docs.
 - `llms.txt` — the agent index, **generated** from `AGENTS.md` and `.claude/rules/` by `pnpm gen:llms-txt`. `public/llms.txt` symlinks to it so a deployed clone serves it at `/llms.txt`; there is no second copy to keep in sync. A drift test fails if the committed file falls behind the tree.

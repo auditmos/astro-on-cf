@@ -193,7 +193,6 @@ function commandsIn(doc: string): string[] {
 	];
 }
 
-// `CLAUDE.md` is a symlink to `AGENTS.md`, so the project doc covers both names.
 describe.each([
 	["AGENTS.md", PROJECT_DOC],
 	["README.md", README],
