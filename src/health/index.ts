@@ -19,7 +19,7 @@
 import { z } from "zod";
 import { AppError, type Result } from "@/core/errors";
 
-/** The environments `wrangler.jsonc` declares an `env` block for. */
+/** The environments `cloudflare.config.ts` declares a Worker for. */
 export const DECLARED_ENVIRONMENTS = ["dev", "staging", "production"] as const;
 
 type DeclaredEnvironment = (typeof DECLARED_ENVIRONMENTS)[number];
@@ -28,7 +28,7 @@ type DeclaredEnvironment = (typeof DECLARED_ENVIRONMENTS)[number];
  * Validation at the boundary, per `.claude/rules/api/astro-endpoints.md`.
  *
  * `environment` is deliberately an enum rather than a string: a Worker running
- * outside a declared `env` block has no `CLOUDFLARE_ENV`, and this endpoint
+ * outside a declared environment has no `CLOUDFLARE_ENV`, and this endpoint
  * should say so loudly instead of reporting a cheerful `200`.
  */
 const HealthRequest = z.object({

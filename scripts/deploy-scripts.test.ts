@@ -5,18 +5,18 @@
  *
  *   1. `deploy` is a pnpm built-in (workspace deploy), so `pnpm deploy` never
  *      reaches a script of that name — the documented command simply errored.
- *   2. The obvious workaround, `wrangler deploy` with no `--env`, succeeds and
- *      publishes to the *top-level* Worker, which none of the three declared
- *      environment blocks owns. That is a fourth live Worker nobody manages and
- *      nothing in the repo mentions.
+ *   2. A deploy that names no environment. Under wrangler it published to a
+ *      top-level Worker no environment owned; under `cf` it would build in the
+ *      implicit mode `production` (issue #41).
  *
- * Every deploy path must therefore name its environment, and that environment
- * must be declared in wrangler.jsonc. See issue #19.
+ * Every deploy path must therefore pass `--mode`, and that mode must select the
+ * environment the script is named after. See issue #19. That a deploy without one
+ * fails is asserted in `cloudflare-config.test.ts`.
  */
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { stripJsonc } from "./init-project-lib";
+import config from "../cloudflare.config";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
@@ -27,13 +27,9 @@ function read(file: string): string {
 const scripts =
 	(JSON.parse(read("package.json")) as { scripts?: Record<string, string> }).scripts ?? {};
 
-const wranglerEnvs = Object.keys(
-	(JSON.parse(stripJsonc(read("wrangler.jsonc"))) as { env?: Record<string, unknown> }).env ?? {},
-);
-
-/** Scripts that shell out to `wrangler deploy`, by name. */
+/** Scripts that shell out to `cf deploy`, by name. */
 const deployScripts = Object.entries(scripts).filter(([, command]) =>
-	/\bwrangler deploy\b/.test(command),
+	/\bcf deploy\b/.test(command),
 );
 
 /**
@@ -144,18 +140,15 @@ describe("package.json deploy scripts", () => {
 		expect(deployScripts.length).toBeGreaterThan(0);
 	});
 
-	it("names an environment explicitly in every deploy script", () => {
-		const bare = deployScripts.filter(([, command]) => !/--env[= ]\S+/.test(command));
+	it("names a mode explicitly in every deploy script", () => {
+		const bare = deployScripts.filter(([, command]) => !/--mode[= ]\S+/.test(command));
 		expect(bare).toEqual([]);
 	});
 
-	it("targets only environments declared in wrangler.jsonc", () => {
-		const targeted = deployScripts.map(([name, command]) => {
-			const match = command.match(/--env[= ](\S+)/);
-			return [name, match?.[1]] as const;
-		});
-		const undeclared = targeted.filter(([, env]) => !env || !wranglerEnvs.includes(env));
-		expect(undeclared).toEqual([]);
+	it.each(deployScripts)("%s deploys the environment it is named after", (name, command) => {
+		const mode = command.match(/--mode[= ](\S+)/)?.[1];
+		const { env } = config({ mode, isPreview: false }).worker;
+		expect(env.CLOUDFLARE_ENV.value).toBe(name.replace("deploy:", ""));
 	});
 
 	it("defines no script whose name a pnpm built-in command would shadow", () => {
@@ -175,9 +168,9 @@ describe("documented deploy commands", () => {
 		expect(missing).toEqual([]);
 	});
 
-	it.each(DOCS)("%s never prints a wrangler deploy without an environment", (doc) => {
-		const bare = [...read(doc).matchAll(/wrangler deploy(?<rest>[^\n`]*)/g)].filter(
-			(match) => !/--env[= ]\S+/.test(match.groups?.rest ?? ""),
+	it.each(DOCS)("%s never prints a cf deploy without a mode", (doc) => {
+		const bare = [...read(doc).matchAll(/cf deploy(?<rest>[^\n`]*)/g)].filter(
+			(match) => !/--mode[= ]\S+/.test(match.groups?.rest ?? ""),
 		);
 		expect(bare.map((match) => match[0])).toEqual([]);
 	});

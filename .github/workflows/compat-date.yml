@@ -26,7 +26,7 @@ env:
 
 jobs:
   bump:
-    name: Bump compatibility_date if stale
+    name: Bump compatibilityDate if stale
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -52,19 +52,19 @@ jobs:
 
       # Sets bump, current, age_days and, when bumping, target and limited_by.
       # A stale date no runtime can move past exits green with a warning.
-      - name: Plan compatibility_date
+      - name: Plan compatibilityDate
         id: plan
         run: pnpm exec tsx scripts/compat-date.ts
 
-      - name: Bump compatibility_date in wrangler.jsonc
+      - name: Bump compatibilityDate in cloudflare.config.ts
         if: steps.plan.outputs.bump == 'true'
         env:
           TARGET: ${{ steps.plan.outputs.target }}
         run: |
           set -euo pipefail
-          perl -i -pe 's/("compatibility_date"\s*:\s*")\d{4}-\d{2}-\d{2}(")/${1}$ENV{TARGET}${2}/' wrangler.jsonc
+          perl -i -pe 's/^(\s*compatibilityDate:\s*")\d{4}-\d{2}-\d{2}(")/${1}$ENV{TARGET}${2}/' cloudflare.config.ts
           echo "::group::Diff"
-          git --no-pager diff wrangler.jsonc
+          git --no-pager diff cloudflare.config.ts
           echo "::endgroup::"
 
       - name: Regenerate Cloudflare types
@@ -98,10 +98,10 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: chore/compat-date-bump
           delete-branch: true
-          commit-message: "chore(wrangler): bump compatibility_date to ${{ steps.plan.outputs.target }}"
-          title: "chore(wrangler): bump compatibility_date to ${{ steps.plan.outputs.target }}"
+          commit-message: "chore(cloudflare): bump compatibilityDate to ${{ steps.plan.outputs.target }}"
+          title: "chore(cloudflare): bump compatibilityDate to ${{ steps.plan.outputs.target }}"
           body: |
-            Automated bump: `compatibility_date` was `${{ steps.plan.outputs.current }}`
+            Automated bump: `compatibilityDate` was `${{ steps.plan.outputs.current }}`
             (${{ steps.plan.outputs.age_days }} days old, > ${{ env.STALE_THRESHOLD_DAYS }}-day threshold).
 
             Updated to `${{ steps.plan.outputs.target }}`: the earlier of today and the

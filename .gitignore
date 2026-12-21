@@ -2,7 +2,6 @@
 dist/
 # generated types
 .astro/
-worker-configuration.d.ts
 
 # dependencies
 node_modules/
@@ -18,12 +17,12 @@ pnpm-debug.log*
 .env.*
 !.env.example
 
-# per-environment vars (dotenvx + wrangler — .dev.vars.<env> convention)
+# Worker secrets, one complete file per mode (.dev.vars.<mode>, else .dev.vars)
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
 !.dev.vars.staging.example
-!.dev.vars.production.example
+!.dev.vars.prod.example
 
 # macOS-specific files
 .DS_Store
@@ -31,7 +30,9 @@ pnpm-debug.log*
 # jetbrains setting folder
 .idea/
 
-# wrangler files
+# cf and its Vite plugin: build output, generated types, local state
+.cloudflare/
+# what wrangler left in a clone that predates cf
 .wrangler/
 
 # test / coverage

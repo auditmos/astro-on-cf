@@ -7,12 +7,7 @@
  * in init-project.ts.
  */
 
-import type {
-	FanoutResult,
-	KnipEntriesResult,
-	RenameResult,
-	RenameTarget,
-} from "./init-project-types";
+import type { FanoutResult, MergeResult, RenameResult, RenameTarget } from "./init-project-types";
 
 /** The template's own name, carried by every file listed in RENAME_TARGETS. */
 export const ORIGINAL_WORKER_NAME = "astro-on-cf";
@@ -25,14 +20,14 @@ export const ORIGINAL_WORKER_NAME = "astro-on-cf";
  */
 export const RENAME_TARGETS: readonly RenameTarget[] = [
 	{ file: "package.json", mode: "package-name" },
-	{ file: "wrangler.jsonc", mode: "all-occurrences", needle: ORIGINAL_WORKER_NAME },
+	{ file: "cloudflare.config.ts", mode: "all-occurrences", needle: ORIGINAL_WORKER_NAME },
 	{ file: "llms.txt", mode: "all-occurrences", needle: ORIGINAL_WORKER_NAME },
 ];
 
 /**
  * Strip JSON-with-comments down to plain JSON so JSON.parse can handle it.
  * Handles both block and line comments. Does NOT handle trailing commas
- * (drizzle-kit / wrangler don't emit them in our templates).
+ * (our templates have none).
  *
  * Scans rather than regex-replaces because a comment marker is only a comment
  * outside a string: `"https://unpkg.com/..."` and `"src/**\/*.ts"` are values,
@@ -104,22 +99,9 @@ export function isValidProjectName(name: string): boolean {
 }
 
 /**
- * Compute which required wrangler env blocks are missing from a parsed
- * wrangler.jsonc body. Separated from file IO so it can be unit-tested
- * against arbitrary content.
- */
-export function missingWranglerEnvs(
-	parsed: { env?: Record<string, unknown> } | null,
-	required: readonly string[],
-): string[] {
-	const envs = parsed?.env ?? {};
-	return required.filter((e) => !envs[e]);
-}
-
-/**
  * UX symbol for a step result. Consistent across the script output.
  */
-export function symbolFor(result: RenameResult | FanoutResult | KnipEntriesResult): string {
+export function symbolFor(result: RenameResult | FanoutResult | MergeResult): string {
 	if (result === "renamed" || result === "copied" || result === "merged") return "✓";
 	if (result === "skipped") return "·";
 	return "✗";
@@ -190,6 +172,33 @@ export {};
  * under `src/db/` that nothing imports.
  */
 export const DB_KNIP_ENTRIES = ["src/db/index.ts", "src/db/errors.ts"] as const;
+
+/**
+ * The Worker secrets `--with-db` adds: keys in every `.dev.vars*`, and declarations in
+ * cloudflare.config.ts. `src/api-errors/redaction.ts` redacts the same names.
+ */
+export const DB_SECRETS = ["DATABASE_HOST", "DATABASE_USERNAME", "DATABASE_PASSWORD"] as const;
+
+/**
+ * Declare the `names` missing from the `const secrets = { … }` object of a
+ * cloudflare.config.ts, editing its text so every other line stays as it is: a secret
+ * not declared there never reaches the Worker's `env`. Text without that object, on
+ * lines of its own as the template has it, comes back unchanged as "unrecognised".
+ */
+export function addSecrets(
+	content: string,
+	names: readonly string[],
+): { content: string; result: MergeResult } {
+	const object = /^const secrets = \{\n([\s\S]*?)^\};$/m.exec(content);
+	if (!object) return { content, result: "unrecognised" };
+
+	const missing = names.filter((name) => !new RegExp(`^\\s*${name}:`, "m").test(object[1] ?? ""));
+	if (missing.length === 0) return { content, result: "skipped" };
+
+	const close = object.index + object[0].length - "};".length;
+	const added = missing.map((name) => `\t${name}: bindings.secret(),\n`).join("");
+	return { content: `${content.slice(0, close)}${added}${content.slice(close)}`, result: "merged" };
+}
 
 /** Index of the value of the root object's `key`, or -1 when the root object has no such key. */
 function rootValueOf(content: string, key: string): number {
@@ -297,7 +306,7 @@ function appendItems(
 export function addKnipEntries(
 	content: string,
 	entries: readonly string[],
-): { content: string; result: KnipEntriesResult } {
+): { content: string; result: MergeResult } {
 	const open = rootValueOf(content, "entry");
 	const array = content[open] === "[" ? stringItems(content, open) : undefined;
 	if (!array) return { content, result: "unrecognised" };

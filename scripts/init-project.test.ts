@@ -2,7 +2,7 @@
  * Integration test for init-project.ts (issue #38).
  *
  * Runs the real script with tsx in a scratch copy, never in this repository: it
- * rewrites package.json and knip.jsonc beside it. Both are fixtures, not copies:
+ * rewrites package.json, knip.jsonc and cloudflare.config.ts beside it. All are fixtures, not copies:
  * these tests ship with every project init-project makes, whose own files it has
  * edited. biome.json, .biome-plugins and a link to node_modules let the script
  * run the project's biome. The other steps report the files they lack and carry on.
@@ -37,6 +37,16 @@ const KNIP_JSONC = `{
 	]
 }
 `;
+const CLOUDFLARE_CONFIG = `import { bindings, defineConfig } from "cf/config";
+
+const secrets = {
+	// API_TOKEN: bindings.secret(),
+};
+
+export default defineConfig({
+	worker: { name: "astro-on-cf-dev", compatibilityDate: "2026-11-17", env: { ...secrets } },
+});
+`;
 const PACKAGE_JSON = `${JSON.stringify({ name: "astro-on-cf", scripts: { test: "vitest run" } }, null, "\t")}\n`;
 const HINT = 'add "src/db/index.ts" and "src/db/errors.ts" to its "entry" array by hand';
 
@@ -54,6 +64,7 @@ beforeEach(() => {
 	symlinkSync(join(ROOT, "node_modules"), join(sandbox, "node_modules"));
 	writeFileSync(join(sandbox, "package.json"), PACKAGE_JSON);
 	writeFileSync(join(sandbox, "knip.jsonc"), KNIP_JSONC);
+	writeFileSync(join(sandbox, "cloudflare.config.ts"), CLOUDFLARE_CONFIG);
 });
 
 afterEach(() => {
@@ -133,6 +144,33 @@ describe("init-project --with-db", { timeout: 30_000 }, () => {
 		);
 	});
 
+	it("renames the Worker and declares the data layer's secrets, once", async () => {
+		const expected = CLOUDFLARE_CONFIG.replace("astro-on-cf", "my-app").replace(
+			"\t// API_TOKEN: bindings.secret(),\n",
+			"\t// API_TOKEN: bindings.secret(),\n\tDATABASE_HOST: bindings.secret(),\n\tDATABASE_USERNAME: bindings.secret(),\n\tDATABASE_PASSWORD: bindings.secret(),\n",
+		);
+
+		const run = await initProject(["--with-db"], ["my-app"]);
+		expect(run.stdout).toContain("✓ cloudflare.config.ts (merged)");
+		expect(read("cloudflare.config.ts")).toBe(expected);
+
+		const rerun = await initProject(["--with-db"], ["my-app"]);
+		expect(rerun.stdout).toContain("· cloudflare.config.ts (skipped)");
+		expect(read("cloudflare.config.ts")).toBe(expected);
+	});
+
+	it("names the secrets to declare by hand when the config is not laid out as expected", async () => {
+		writeFileSync(join(sandbox, "cloudflare.config.ts"), "export default {};\n");
+
+		const run = await initProject(["--with-db"], ["my-app"]);
+
+		expect(run.status, run.stderr).toBe(0);
+		expect(run.stdout).toContain(
+			"✗ cloudflare.config.ts (unrecognised)\n        declare DATABASE_HOST, DATABASE_USERNAME, DATABASE_PASSWORD in it",
+		);
+		expect(read("cloudflare.config.ts")).toBe("export default {};\n");
+	});
+
 	it("skips knip.jsonc, like every step already applied, when re-run", async () => {
 		await initProject(["--with-db"], ["my-app"]);
 		const once = read("knip.jsonc");
@@ -162,7 +200,7 @@ describe("init-project --with-db", { timeout: 30_000 }, () => {
 			if (knip !== undefined) expect(read("knip.jsonc")).toBe(knip);
 			expect(run.stdout).toContain("✓ package.json scripts (merged)");
 			expect(dbScripts()).toContain("db:generate:dev");
-			expect(run.stdout).toContain("[5/5] Next steps");
+			expect(run.stdout).toContain("[4/4] Next steps");
 		},
 	);
 });
@@ -239,8 +277,9 @@ describe("init-project without --with-db", { timeout: 30_000 }, () => {
 		const run = await initProject([], ["my-app", "n"]);
 
 		expect(run.status, run.stderr).toBe(0);
-		expect(run.stdout).toContain("[5/5] Next steps");
+		expect(run.stdout).toContain("[4/4] Next steps");
 		expect(run.stdout).not.toContain("knip.jsonc");
+		expect(read("cloudflare.config.ts")).toBe(CLOUDFLARE_CONFIG.replace("astro-on-cf", "my-app"));
 		expect(dbScripts()).toEqual([]);
 		expect(read("knip.jsonc")).toBe(KNIP_JSONC);
 	});

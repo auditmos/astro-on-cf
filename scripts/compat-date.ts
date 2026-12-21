@@ -1,8 +1,8 @@
 #!/usr/bin/env tsx
 /**
- * Plans the weekly `compatibility_date` bump for `.github/workflows/compat-date.yml`.
+ * Plans the weekly `compatibilityDate` bump for `.github/workflows/compat-date.yml`.
  *
- * The side-effecting half: it reads wrangler.jsonc, asks pnpm which workerd
+ * The side-effecting half: it reads cloudflare.config.ts, asks pnpm which workerd
  * runtimes are installed, loads each one's exported `compatibilityDate`, and hands
  * all of it to `compat-date-lib.ts`, which makes every decision. It writes nothing
  * in the repository. In CI it sets step outputs and the job summary; by hand
@@ -43,7 +43,7 @@ async function main(): Promise<void> {
 	const runtimes = await installedRuntimes(root);
 
 	const plan = planCompatibilityDate({
-		current: readCompatibilityDate(readFileSync(resolve(root, "wrangler.jsonc"), "utf8")),
+		current: readCompatibilityDate(readFileSync(resolve(root, "cloudflare.config.ts"), "utf8")),
 		today: new Date().toISOString().slice(0, 10),
 		runtimes,
 		staleThresholdDays,
@@ -59,16 +59,16 @@ async function main(): Promise<void> {
 			decision = `bump ${plan.current} → ${plan.target} (${plan.ageDays} days old; limited by ${plan.limitedBy})`;
 			if (plan.stillStale) {
 				console.log(
-					`::warning title=compatibility_date still stale::${plan.target} is still more than ${staleThresholdDays} days old. Refresh ${plan.limitedBy} (\`pnpm why workerd\`) to move it further`,
+					`::warning title=compatibilityDate still stale::${plan.target} is still more than ${staleThresholdDays} days old. Refresh ${plan.limitedBy} (\`pnpm why workerd\`) to move it further`,
 				);
 			}
 			break;
 		case "blocked":
 			decision = `${plan.current} is ${plan.ageDays} days old, but ${plan.limitedBy} supports nothing past ${plan.newestSupported}. Refresh the package that pins it (\`pnpm why workerd\`), then rerun`;
-			console.log(`::warning title=compatibility_date cannot move::${decision}`);
+			console.log(`::warning title=compatibilityDate cannot move::${decision}`);
 			break;
 	}
-	console.log(`compatibility_date: ${decision}`);
+	console.log(`compatibilityDate: ${decision}`);
 
 	const outputs = {
 		bump: String(plan.kind === "bump"),
@@ -96,7 +96,7 @@ async function main(): Promise<void> {
 		appendFileSync(
 			process.env.GITHUB_STEP_SUMMARY,
 			[
-				"## compatibility_date",
+				"## compatibilityDate",
 				"",
 				"| Field | Value |",
 				"| --- | --- |",

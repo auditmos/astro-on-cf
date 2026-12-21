@@ -3,12 +3,11 @@
  * One-shot project bootstrap. Idempotent — safe to re-run.
  *
  * 1. Prompt once for kebab-case project name.
- * 2. Rename root package.json + wrangler.jsonc (skip if already renamed).
- * 3. Warn if wrangler.jsonc lacks env.staging / env.production blocks.
- * 4. Fan out *.example templates into per-environment files (skip if exists).
- * 5. With --with-db: scaffold Drizzle/Neon data layer (configs, src/db/, its knip.jsonc
- *    entries, db:* scripts).
- * 6. Print a next-steps checklist.
+ * 2. Rename root package.json + cloudflare.config.ts (skip if already renamed).
+ * 3. Fan out *.example templates into per-environment files (skip if exists).
+ * 4. With --with-db: scaffold Drizzle/Neon data layer (configs, src/db/, its knip.jsonc
+ *    entries, its secrets in cloudflare.config.ts, db:* scripts).
+ * 5. Print a next-steps checklist.
  */
 
 import { spawnSync } from "node:child_process";
@@ -18,20 +17,15 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
 	addKnipEntries,
+	addSecrets,
 	DB_KNIP_ENTRIES,
+	DB_SECRETS,
 	DB_SOURCE_FILES,
 	isValidProjectName,
-	missingWranglerEnvs,
 	RENAME_TARGETS,
-	stripJsonc,
 	symbolFor,
 } from "./init-project-lib";
-import type {
-	FanoutResult,
-	KnipEntriesResult,
-	RenameResult,
-	RenameTarget,
-} from "./init-project-types";
+import type { FanoutResult, MergeResult, RenameResult, RenameTarget } from "./init-project-types";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WITH_DB_FLAG = "--with-db";
@@ -42,12 +36,11 @@ const ENV_TEMPLATES: EnvTemplate[] = [
 	{ template: ".env.example", target: ".env" },
 	{ template: ".dev.vars.example", target: ".dev.vars" },
 	{ template: ".dev.vars.staging.example", target: ".dev.vars.staging" },
-	{ template: ".dev.vars.production.example", target: ".dev.vars.production" },
+	{ template: ".dev.vars.prod.example", target: ".dev.vars.prod" },
 ];
 
-const WRANGLER_FILES = ["wrangler.jsonc"];
+const WORKER_CONFIG = "cloudflare.config.ts";
 const KNIP_CONFIG = "knip.jsonc";
-const REQUIRED_WRANGLER_ENVS = ["dev", "staging", "production"];
 
 const DB_SCRIPTS = {
 	"db:generate:dev":
@@ -55,22 +48,22 @@ const DB_SCRIPTS = {
 	"db:generate:staging":
 		"dotenvx run -f .dev.vars.staging -- drizzle-kit generate --config drizzle-staging.config.ts",
 	"db:generate:production":
-		"dotenvx run -f .dev.vars.production -- drizzle-kit generate --config drizzle-production.config.ts",
+		"dotenvx run -f .dev.vars.prod -- drizzle-kit generate --config drizzle-production.config.ts",
 	"db:migrate:dev":
 		"dotenvx run -f .dev.vars -- drizzle-kit migrate --config drizzle-dev.config.ts",
 	"db:migrate:staging":
 		"dotenvx run -f .dev.vars.staging -- drizzle-kit migrate --config drizzle-staging.config.ts",
 	"db:migrate:production":
-		"dotenvx run -f .dev.vars.production -- drizzle-kit migrate --config drizzle-production.config.ts",
+		"dotenvx run -f .dev.vars.prod -- drizzle-kit migrate --config drizzle-production.config.ts",
 	"db:pull:dev": "dotenvx run -f .dev.vars -- drizzle-kit pull --config drizzle-dev.config.ts",
 	"db:pull:staging":
 		"dotenvx run -f .dev.vars.staging -- drizzle-kit pull --config drizzle-staging.config.ts",
 	"db:pull:production":
-		"dotenvx run -f .dev.vars.production -- drizzle-kit pull --config drizzle-production.config.ts",
+		"dotenvx run -f .dev.vars.prod -- drizzle-kit pull --config drizzle-production.config.ts",
 	"db:studio": "dotenvx run -f .dev.vars -- drizzle-kit studio --config drizzle-dev.config.ts",
 	"db:seed:dev": "dotenvx run -f .dev.vars -- tsx scripts/seed.ts",
 	"db:seed:staging": "dotenvx run -f .dev.vars.staging -- tsx scripts/seed.ts",
-	"db:seed:production": "dotenvx run -f .dev.vars.production -- tsx scripts/seed.ts",
+	"db:seed:production": "dotenvx run -f .dev.vars.prod -- tsx scripts/seed.ts",
 } as const;
 
 const DB_DEPENDENCIES = {
@@ -83,10 +76,7 @@ const DB_DEV_DEPENDENCIES = {
 	"drizzle-kit": "^0.31.10",
 } as const;
 
-const DB_VARS_BODY = `DATABASE_HOST=""
-DATABASE_USERNAME=""
-DATABASE_PASSWORD=""
-`;
+const DB_VARS_BODY = DB_SECRETS.map((name) => `${name}=""\n`).join("");
 
 const DRIZZLE_CONFIG = (envName: string) => `import { defineConfig } from "drizzle-kit";
 
@@ -106,13 +96,12 @@ export default defineConfig({
 
 const NEXT_STEPS_BASE = [
 	"(optional) Set CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN in .env",
-	"  or run `wrangler login` instead.",
-	"Run `pnpm cf-typegen` to refresh worker-configuration.d.ts.",
+	"  or run `pnpm cf auth login` instead.",
 	"Start dev: pnpm run dev",
 ];
 
 const NEXT_STEPS_WITH_DB = [
-	"Fill DB credentials in .dev.vars / .dev.vars.staging / .dev.vars.production",
+	"Fill DB credentials in .dev.vars / .dev.vars.staging / .dev.vars.prod",
 	"  Get from https://console.neon.tech (DATABASE_HOST/USERNAME/PASSWORD).",
 	"Generate + apply initial migration: pnpm run db:generate:dev && pnpm run db:migrate:dev",
 	...NEXT_STEPS_BASE,
@@ -163,19 +152,6 @@ function applyRename(target: RenameTarget, name: string): RenameResult {
 	if (!fs.existsSync(file)) return "missing";
 	if (target.mode === "package-name") return renamePackageJson(file, name);
 	return renameAllOccurrences(file, name, target.needle);
-}
-
-function checkWranglerEnvs(file: string, required: string[]): string[] {
-	if (!fs.existsSync(file)) return [`${file}: file not found`];
-	let parsed: { env?: Record<string, unknown> };
-	try {
-		parsed = JSON.parse(stripJsonc(fs.readFileSync(file, "utf-8"))) as {
-			env?: Record<string, unknown>;
-		};
-	} catch (e) {
-		return [`${file}: parse failed (${(e as Error).message.split("\n")[0]})`];
-	}
-	return missingWranglerEnvs(parsed, required).map((e) => `${file}: missing env.${e}`);
 }
 
 function fanoutEnv(template: string, target: string): FanoutResult {
@@ -257,7 +233,7 @@ function biomeFormat(file: string, text: string): string | undefined {
  * only in a file biome already leaves as it is: elsewhere it would rewrite other
  * lines too.
  */
-function mergeKnipEntries(file: string): KnipEntriesResult | "missing" {
+function mergeKnipEntries(file: string): MergeResult | "missing" {
 	const target = abs(file);
 	if (!fs.existsSync(target)) return "missing";
 	const original = fs.readFileSync(target, "utf-8");
@@ -269,29 +245,27 @@ function mergeKnipEntries(file: string): KnipEntriesResult | "missing" {
 	return result;
 }
 
+/** Declares the data layer's secrets. An unrecognised config is left for the caller to report. */
+function mergeSecrets(file: string): MergeResult | "missing" {
+	const target = abs(file);
+	if (!fs.existsSync(target)) return "missing";
+	const { content, result } = addSecrets(fs.readFileSync(target, "utf-8"), DB_SECRETS);
+	if (result === "merged") fs.writeFileSync(target, content, "utf-8");
+	return result;
+}
+
 // ── steps ────────────────────────────────────────────────────────────
 
 function stepRename(name: string): void {
-	console.log("[1/5] Rename project references");
+	console.log("[1/4] Rename project references");
 	for (const target of RENAME_TARGETS) {
 		const result = applyRename(target, name);
 		console.log(`      ${symbolFor(result)} ${target.file} (${result})`);
 	}
 }
 
-function stepVerifyWrangler(): void {
-	console.log("\n[2/5] Verify wrangler env blocks");
-	const warnings = WRANGLER_FILES.flatMap((w) => checkWranglerEnvs(abs(w), REQUIRED_WRANGLER_ENVS));
-	if (warnings.length === 0) {
-		console.log(`      ✓ all wrangler.jsonc declare ${REQUIRED_WRANGLER_ENVS.join(", ")}`);
-		return;
-	}
-	for (const w of warnings) console.log(`      ⚠ ${w}`);
-	console.log("      (warn-only — script does not modify wrangler structure)");
-}
-
 function stepFanoutEnv(): void {
-	console.log("\n[3/5] Create per-environment env files");
+	console.log("\n[2/4] Create per-environment env files");
 	for (const { template, target } of ENV_TEMPLATES) {
 		const result = fanoutEnv(template, target);
 		const detail = result === "copied" ? `from ${template}` : result;
@@ -300,7 +274,7 @@ function stepFanoutEnv(): void {
 }
 
 function stepScaffoldDb(): void {
-	console.log("\n[4/5] Scaffold Drizzle + Neon data layer");
+	console.log("\n[3/4] Scaffold Drizzle + Neon data layer");
 
 	const files: Array<readonly [string, string]> = [
 		["drizzle-dev.config.ts", DRIZZLE_CONFIG("dev")],
@@ -323,15 +297,21 @@ function stepScaffoldDb(): void {
 		console.log(`        add ${entries} to its "entry" array by hand`);
 	}
 
+	const secrets = mergeSecrets(WORKER_CONFIG);
+	console.log(`      ${symbolFor(secrets)} ${WORKER_CONFIG} (${secrets})`);
+	if (secrets !== "merged" && secrets !== "skipped") {
+		console.log(`        declare ${DB_SECRETS.join(", ")} in it with bindings.secret() by hand`);
+	}
+
 	for (const target of [
 		".dev.vars.example",
 		".dev.vars.staging.example",
-		".dev.vars.production.example",
+		".dev.vars.prod.example",
 	]) {
 		const result = appendVarsBody(target, DB_VARS_BODY);
 		console.log(`      ${result === "appended" ? "✓" : "·"} ${target} (${result})`);
 	}
-	for (const target of [".dev.vars", ".dev.vars.staging", ".dev.vars.production"]) {
+	for (const target of [".dev.vars", ".dev.vars.staging", ".dev.vars.prod"]) {
 		const result = appendVarsBody(target, DB_VARS_BODY);
 		console.log(`      ${result === "appended" ? "✓" : "·"} ${target} (${result})`);
 	}
@@ -347,7 +327,7 @@ function stepScaffoldDb(): void {
 }
 
 function stepNextSteps(name: string, withDb: boolean): void {
-	console.log("\n[5/5] Next steps:\n");
+	console.log("\n[4/4] Next steps:\n");
 	const steps = withDb ? NEXT_STEPS_WITH_DB : NEXT_STEPS_BASE;
 	for (const step of steps) console.log(`  ${step}`);
 	console.log(
@@ -374,7 +354,6 @@ async function main(): Promise<void> {
 
 	console.log(`\n→ Initializing project: ${name}${withDb ? " (with DB)" : ""}\n`);
 	stepRename(name);
-	stepVerifyWrangler();
 	stepFanoutEnv();
 	if (withDb) stepScaffoldDb();
 	stepNextSteps(name, withDb);

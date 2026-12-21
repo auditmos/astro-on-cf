@@ -1,5 +1,5 @@
 /**
- * Pure half of the weekly `compatibility_date` bump.
+ * Pure half of the weekly `compatibilityDate` bump.
  *
  * The job used to bump straight to today. From 2026-10-19 it failed every week:
  * the adapter's transitive `@cloudflare/vite-plugin` ran workerd 1.20260708, which
@@ -13,8 +13,6 @@
  *
  * `compat-date.ts` does the I/O; nothing here touches the filesystem or a process.
  */
-
-import { stripJsonc } from "./init-project-lib";
 
 /** Raised when an input is not the shape this module can reason about. */
 export class CompatDateError extends Error {
@@ -74,22 +72,17 @@ function dayOf(date: string, what: string): number {
 	return ms;
 }
 
-/** The `compatibility_date` of a wrangler.jsonc source. */
-export function readCompatibilityDate(wranglerSource: string): string {
-	let config: unknown;
-	try {
-		config = JSON.parse(stripJsonc(wranglerSource));
-	} catch {
-		throw new CompatDateError("wrangler.jsonc is not valid JSONC");
+/** The one `compatibilityDate` literal of a cloudflare.config.ts source. */
+export function readCompatibilityDate(configSource: string): string {
+	const dates = [...configSource.matchAll(/^\s*compatibilityDate:\s*"([^"]*)"/gm)];
+	const date = dates[0]?.[1];
+	// The weekly job rewrites every match, so two would be moved together unread.
+	if (date === undefined || dates.length > 1) {
+		throw new CompatDateError(
+			`cloudflare.config.ts has ${dates.length} compatibilityDate string literals, expected 1`,
+		);
 	}
-	const date =
-		typeof config === "object" && config !== null && "compatibility_date" in config
-			? config.compatibility_date
-			: undefined;
-	if (typeof date !== "string") {
-		throw new CompatDateError("wrangler.jsonc has no string compatibility_date");
-	}
-	dayOf(date, "compatibility_date");
+	dayOf(date, "compatibilityDate");
 	return date;
 }
 
@@ -140,7 +133,7 @@ export function workerdPackages(pnpmLsJson: string): WorkerdPackage[] {
 	return [...found.values()].sort((left, right) => left.version.localeCompare(right.version));
 }
 
-/** Whether to bump `compatibility_date`, and to what. */
+/** Whether to bump `compatibilityDate`, and to what. */
 export function planCompatibilityDate(input: PlanInput): CompatDatePlan {
 	const { current, today, runtimes, staleThresholdDays } = input;
 	// NaN would compare false against every age and mark every date stale.
@@ -149,7 +142,7 @@ export function planCompatibilityDate(input: PlanInput): CompatDatePlan {
 			`stale threshold is not a whole number of days: ${staleThresholdDays}`,
 		);
 	}
-	const currentMs = dayOf(current, "compatibility_date");
+	const currentMs = dayOf(current, "compatibilityDate");
 	const todayMs = dayOf(today, "today");
 	const oldest = runtimes
 		.map((runtime) => ({

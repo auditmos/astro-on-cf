@@ -3,7 +3,7 @@
  *
  * `prepare` runs automatically after `pnpm install`. It must:
  *   1. install git hooks via simple-git-hooks (keeps pre-commit/pre-push wired)
- *   2. generate worker-configuration.d.ts via wrangler types (keeps Env types
+ *   2. generate .cloudflare/types/index.d.ts via cf workers types (keeps Env types
  *      resolvable on a fresh clone — see issue #3)
  *
  * Locking these into a test prevents regressions where someone refactors
@@ -28,7 +28,7 @@ describe("package.json scripts.prepare", () => {
 		expect(prepare).toMatch(/simple-git-hooks/);
 	});
 
-	it("runs wrangler types so worker-configuration.d.ts is generated on install", () => {
-		expect(prepare).toMatch(/wrangler types/);
+	it("runs cf workers types so the Env types are generated on install", () => {
+		expect(prepare).toMatch(/cf workers types/);
 	});
 });

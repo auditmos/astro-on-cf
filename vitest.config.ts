@@ -10,6 +10,6 @@ export default defineConfig({
 	test: {
 		globals: true,
 		include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
-		exclude: ["src/pages/**", "node_modules/**", "dist/**", ".astro/**"],
+		exclude: ["src/pages/**", "node_modules/**", ".cloudflare/**", ".astro/**"],
 	},
 });

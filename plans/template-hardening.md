@@ -101,7 +101,7 @@ Update both the README and the agent-facing project doc to print commands that r
 
 - [x] Separate staging and production deploy commands exist, each naming its environment explicitly
 - [x] The previously colliding script name no longer resolves to the package manager's built-in command
-- [ ] A deploy invoked without an environment fails rather than targeting the top-level Worker — **partially met.** No script or documented command reaches the bare path, and `scripts/deploy-scripts.test.ts` fails if one is added back. But `wrangler.jsonc` still carries a top-level `name`, so a hand-typed `wrangler deploy` succeeds and creates the fourth Worker. Made unreachable, not made to fail.
+- [x] A deploy invoked without an environment fails rather than targeting the top-level Worker — met with the move to `cloudflare.config.ts` (issue #41): there is no top-level Worker, and `astro.config.mjs` refuses a build that names no mode.
 - [x] A contract test asserts every deploy-invoking script carries an explicit environment flag, and fails if a bare deploy script is added
 - [x] Source map upload is enabled in the Worker configuration, asserted by the contract test
 - [x] Every deploy command printed in the README and the agent-facing project doc runs as written
@@ -330,13 +330,7 @@ This phase makes the Astro 7 decision *visible*. It does not make it — that mi
 
 ## Known gaps
 
-The three unticked criteria, kept here so they are findable without reading every phase.
-
-**The bare deploy path is unreachable, not fatal** (Phase 2). Every route the repository
-offers names an environment, and a contract test keeps it that way — but `wrangler.jsonc`
-still carries a top-level `name`, so an operator typing `wrangler deploy` by hand creates
-the unmanaged fourth Worker the phase set out to eliminate. Closing this means removing
-the top-level `name` and confirming the three environment blocks still resolve without it.
+The unticked criteria, kept here so they are findable without reading every phase.
 
 **Account inventory is outside the repository's reach** (Phase 2). Whether every Worker in
 the Cloudflare account maps to a declared environment cannot be asserted from here, and

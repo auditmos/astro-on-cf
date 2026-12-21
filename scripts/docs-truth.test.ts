@@ -9,7 +9,7 @@
  *    listed `src/components/` in a tree that did not contain it. A documented
  *    source of truth nobody can open is worse than no pointer at all.
  * 2. **Copied literals.** The README embedded the Worker configuration verbatim,
- *    including a `compatibility_date` the weekly dependency bot bumps. Every bump
+ *    including a compatibility date the weekly dependency bot bumps. Every bump
  *    made the README staler. The fix is to delete the copy rather than to sync it:
  *    teaching the bot to rewrite prose automates a problem better removed, and a
  *    drift test would turn every legitimate config edit into a two-file edit.
@@ -146,7 +146,7 @@ describe("README structure claim", () => {
 
 describe("README Worker configuration", () => {
 	it("quotes no compatibility date for the weekly bot to make stale", () => {
-		expect(README).not.toMatch(/compatibility_date/);
+		expect(README).not.toMatch(/compatibility_?date/i);
 	});
 
 	it("reproduces no fenced copy of the Worker configuration", () => {
@@ -154,13 +154,13 @@ describe("README Worker configuration", () => {
 			(match) => match[1] as string,
 		);
 		const copies = fences.filter(
-			(fence) => fence.includes('"$schema"') || fence.includes('"compatibility_flags"'),
+			(fence) => fence.includes("defineConfig(") || fence.includes("compatibilityFlags"),
 		);
 		expect(copies).toEqual([]);
 	});
 
-	it("links wrangler.jsonc as the source of truth instead", () => {
-		expect(README).toMatch(/\]\(\.\/wrangler\.jsonc\)/);
+	it("links cloudflare.config.ts as the source of truth instead", () => {
+		expect(README).toMatch(/\]\(\.\/cloudflare\.config\.ts\)/);
 	});
 });
 

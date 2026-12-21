@@ -2,12 +2,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { brotliCompressSync } from "node:zlib";
 
-const clientDir = resolve(import.meta.dirname, "../dist/client");
+const clientDir = resolve(import.meta.dirname, "../.cloudflare/output/v1/workers/default/assets");
 const entries = readdirSync(clientDir, { recursive: true, withFileTypes: true });
 const rows = [
 	"## Client build assets",
 	"",
-	"All emitted JS and CSS files in `dist/client`.",
+	"All emitted JS and CSS files in the Worker's assets.",
 	"",
 	"| Asset | Files | Raw bytes | Brotli bytes |",
 	"| --- | ---: | ---: | ---: |",

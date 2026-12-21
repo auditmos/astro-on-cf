@@ -1,5 +1,5 @@
 /**
- * Guards the committed `compatibility_date` against the installed runtimes.
+ * Guards the committed `compatibilityDate` against the installed runtimes.
  *
  * workerd refuses a Worker dated past what it knows, and `astro check`, the build
  * and `astro dev` each start one — so a hand bump past the oldest installed runtime
@@ -18,9 +18,11 @@ import { readCompatibilityDate } from "./compat-date-lib";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
-describe("wrangler.jsonc compatibility_date", () => {
+describe("cloudflare.config.ts compatibilityDate", () => {
 	it("is no newer than the oldest installed workerd supports", async () => {
-		const current = readCompatibilityDate(readFileSync(resolve(ROOT, "wrangler.jsonc"), "utf8"));
+		const current = readCompatibilityDate(
+			readFileSync(resolve(ROOT, "cloudflare.config.ts"), "utf8"),
+		);
 		const runtimes = await installedRuntimes(ROOT);
 		const [oldest] = runtimes.map((runtime) => runtime.compatibilityDate).sort();
 		const list = runtimes.map((r) => `workerd ${r.version} → ${r.compatibilityDate}`).join(", ");

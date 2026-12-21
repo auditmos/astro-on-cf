@@ -18,15 +18,17 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
+import { describeThrown } from "@/api-errors/redaction";
 import * as coreErrors from "@/core/errors";
 import {
 	addKnipEntries,
+	addSecrets,
 	DB_ERRORS_TS,
 	DB_KNIP_ENTRIES,
+	DB_SECRETS,
 	DB_SETUP_TS,
 	DB_SOURCE_FILES,
 	isValidProjectName,
-	missingWranglerEnvs,
 	ORIGINAL_WORKER_NAME,
 	RENAME_TARGETS,
 	stripJsonc,
@@ -36,7 +38,7 @@ import {
 describe("RENAME_TARGETS", () => {
 	const files = RENAME_TARGETS.map((target) => target.file);
 
-	it.each(["package.json", "wrangler.jsonc", "llms.txt"])(
+	it.each(["package.json", "cloudflare.config.ts", "llms.txt"])(
 		"rewrites the project name in %s during scaffolding",
 		(file) => {
 			expect(files).toContain(file);
@@ -93,24 +95,6 @@ describe("isValidProjectName", () => {
 		["", false],
 	])("returns %s for %s", (input, expected) => {
 		expect(isValidProjectName(input)).toBe(expected);
-	});
-});
-
-describe("missingWranglerEnvs", () => {
-	const required = ["dev", "staging", "production"] as const;
-
-	it("returns empty when all required blocks exist", () => {
-		const parsed = { env: { dev: {}, staging: {}, production: {} } };
-		expect(missingWranglerEnvs(parsed, required)).toEqual([]);
-	});
-
-	it("flags every missing block", () => {
-		expect(missingWranglerEnvs({ env: { dev: {} } }, required)).toEqual(["staging", "production"]);
-	});
-
-	it("flags every block when env is absent", () => {
-		expect(missingWranglerEnvs({}, required)).toEqual(["dev", "staging", "production"]);
-		expect(missingWranglerEnvs(null, required)).toEqual(["dev", "staging", "production"]);
 	});
 });
 
@@ -232,6 +216,52 @@ describe("DB_SOURCE_FILES", () => {
 	});
 });
 
+describe("DB_SECRETS", () => {
+	it.each(DB_SECRETS)("%s is redacted from the error record", (name) => {
+		const value = "a-secret-value";
+		const logged = describeThrown(new Error(`refused: ${value}`), { [name]: value });
+		expect(JSON.stringify(logged)).not.toContain(value);
+	});
+});
+
+describe("addSecrets", () => {
+	const wrap = (body: string) =>
+		`import { bindings } from "cf/config";\n\nconst secrets = {\n${body}};\n\nexport default 1;\n`;
+	const declared = DB_SECRETS.map((name) => `\t${name}: bindings.secret(),\n`).join("");
+
+	it("declares the secrets after what the object holds, comments included", () => {
+		const held = "\t// API_TOKEN: bindings.secret(),\n\tSTRIPE_KEY: bindings.secret(),\n";
+		expect(addSecrets(wrap(held), DB_SECRETS)).toEqual({
+			content: wrap(held + declared),
+			result: "merged",
+		});
+	});
+
+	it("adds only the ones missing", () => {
+		const held = "\tDATABASE_USERNAME: bindings.secret(),\n";
+		const { content } = addSecrets(wrap(held), DB_SECRETS);
+		expect(content.match(/DATABASE_USERNAME/g)).toHaveLength(1);
+		expect(content).toContain("DATABASE_HOST: bindings.secret(),");
+	});
+
+	it("counts a commented-out secret as missing", () => {
+		const held = "\t// DATABASE_HOST: bindings.secret(),\n";
+		expect(addSecrets(wrap(held), ["DATABASE_HOST"]).result).toBe("merged");
+	});
+
+	it("skips a config that declares them all", () => {
+		const content = wrap(declared);
+		expect(addSecrets(content, DB_SECRETS)).toEqual({ content, result: "skipped" });
+	});
+
+	it.each([
+		["no such object", "export default 1;\n"],
+		["the object on one line", "const secrets = {};\n"],
+	])("leaves a config with %s unchanged and says so", (_label, content) => {
+		expect(addSecrets(content, DB_SECRETS)).toEqual({ content, result: "unrecognised" });
+	});
+});
+
 describe("DB_KNIP_ENTRIES", () => {
 	it("names files init-project --with-db writes", () => {
 		const written = DB_SOURCE_FILES.map(([file]) => file);
@@ -261,12 +291,12 @@ describe.runIf(IS_TEMPLATE)("addKnipEntries on this repository's knip.jsonc", ()
 
 	it("appends the entries to this repository's knip.jsonc and changes no other line", () => {
 		expect(entryLine).toBe(
-			'\t"entry": ["src/pages/**/*.{astro,ts}", "scripts/*.ts", "taze.config.ts"],\n',
+			'\t"entry": ["src/pages/**/*.{astro,ts}", "scripts/*.ts", "taze.config.ts", "cloudflare.config.ts"],\n',
 		);
 		expect(after).toContain("// Consumed through CSS");
 
 		expect(addKnipEntries(knipJsonc, DB_KNIP_ENTRIES)).toEqual({
-			content: `${before}\t"entry": ["src/pages/**/*.{astro,ts}", "scripts/*.ts", "taze.config.ts", "src/db/index.ts", "src/db/errors.ts"],\n${after}`,
+			content: `${before}\t"entry": ["src/pages/**/*.{astro,ts}", "scripts/*.ts", "taze.config.ts", "cloudflare.config.ts", "src/db/index.ts", "src/db/errors.ts"],\n${after}`,
 			result: "merged",
 		});
 	});

@@ -1,0 +1,177 @@
+/**
+ * Contract test for the Worker runtime configuration.
+ *
+ * Environments (issue #41): `--mode` selects one Worker per environment, and nothing
+ * may build without naming one. The implicit mode of a build is `production`, so both
+ * halves are asserted: that mode never yields the production Worker, and the build
+ * refuses it.
+ *
+ * Observability (issue #4): Cloudflare's Workers best-practices doc calls out
+ * sampling rate as a deliberate production knob. Defaulting works, but for a
+ * template repo that may be deployed at meaningful traffic we surface the value
+ * explicitly so future tuning is a one-character edit instead of a research task.
+ *
+ * Source maps (issue #19): `cf deploy` uploads the maps it finds in the build output,
+ * so emitting them is the whole switch.
+ *
+ * Adapter decisions (issue #24): configured with no options, the adapter chose for
+ * us — an images binding nobody asked for, and a SESSION KV binding with no id. Each
+ * of those is now a stated choice, and each is asserted here so removing one turns
+ * the suite red rather than quietly restoring the default.
+ */
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import * as cfConfig from "cf/config";
+import ts from "typescript";
+import astroConfig from "../astro.config.mjs";
+import config from "../cloudflare.config";
+
+const ROOT = resolve(import.meta.dirname, "..");
+const configSource = readFileSync(resolve(ROOT, "cloudflare.config.ts"), "utf8");
+const astroConfigSource = readFileSync(resolve(ROOT, "astro.config.mjs"), "utf8");
+
+const workerFor = (mode: string | undefined) => config({ mode, isPreview: false }).worker;
+
+const ENVIRONMENTS = [
+	["dev", "dev"],
+	["staging", "staging"],
+	["prod", "production"],
+] as const;
+
+describe("environments", () => {
+	it.each(ENVIRONMENTS)("--mode %s is the %s Worker, labelled as such", (mode, environment) => {
+		const worker = workerFor(mode);
+		expect(worker.name).toMatch(new RegExp(`-${environment}$`));
+		expect(worker.env.CLOUDFLARE_ENV).toMatchObject({ type: "text", value: environment });
+	});
+
+	it.each([
+		["astro dev", "development"],
+		["type generation, or a bare build that got past the guard", "production"],
+		["a cf API command", undefined],
+	])("the mode nobody typed is dev: %s", (_label, mode) => {
+		expect(workerFor(mode)).toEqual(workerFor("dev"));
+	});
+
+	it.each(["prodution", "stage", "toString"])("rejects the unknown mode %s", (mode) => {
+		expect(() => workerFor(mode)).toThrow(/--mode dev, staging or prod/);
+	});
+});
+
+describe("building without an environment", () => {
+	type ModeGuard = {
+		name: string;
+		apply: string;
+		config: (c: object, e: { mode: string }) => void;
+	};
+	const guard = (astroConfig.vite?.plugins ?? [])
+		.flat()
+		.find((plugin) => (plugin as { name?: string } | null)?.name === "require-mode") as
+		| ModeGuard
+		| undefined;
+
+	it("fails, so no deploy happens without naming its environment", () => {
+		expect(() => guard?.config({}, { mode: "production" })).toThrow(/--mode/);
+	});
+
+	it("is allowed for every named mode", () => {
+		for (const [mode] of ENVIRONMENTS) {
+			expect(() => guard?.config({}, { mode })).not.toThrow();
+		}
+	});
+
+	it("guards builds only, since `astro check` always runs in that mode", () => {
+		expect(guard?.apply).toBe("build");
+	});
+});
+
+describe.each(ENVIRONMENTS)("observability in --mode %s", (mode) => {
+	const { observability } = workerFor(mode);
+
+	it("is enabled", () => {
+		expect(observability.enabled).toBe(true);
+	});
+
+	it("declares a head sampling rate in (0, 1]", () => {
+		expect(observability.headSamplingRate).toBeGreaterThan(0);
+		expect(observability.headSamplingRate).toBeLessThanOrEqual(1);
+	});
+});
+
+describe("source maps", () => {
+	it("are emitted from the build, so the upload has something to carry", () => {
+		expect(astroConfig.vite?.build?.sourcemap).toBe(true);
+	});
+});
+
+/** Both defaults changed in Astro 7 (issue #30), and no other check notices either. */
+describe("Astro 7 defaults", () => {
+	it("keeps tests out of the dev dependency scan, so `astro dev` starts", () => {
+		expect(astroConfig.vite?.environments?.ssr?.optimizeDeps?.entries).toContain(
+			"!src/**/*.test.ts",
+		);
+	});
+
+	it("keeps a line break between inline elements a space", () => {
+		expect(astroConfig.compressHTML).toBe(true);
+	});
+});
+
+describe("image service", () => {
+	it("is pinned to build-time compilation rather than left to the adapter", () => {
+		expect(astroConfigSource).toMatch(/imageService:\s*\{[^}]*build:\s*"compile"/);
+	});
+
+	it("keeps the runtime off the Images binding, so no clone inherits a paid product", () => {
+		expect(astroConfigSource).toMatch(/imageService:\s*\{[^}]*runtime:\s*"passthrough"/);
+	});
+
+	it("records the runtime alternative for consumers who need on-demand transforms", () => {
+		expect(astroConfigSource).toMatch(/cloudflare-binding/);
+	});
+});
+
+/**
+ * The commented examples, uncommented and evaluated: a documented instruction that
+ * breaks the file is worse than no example, so it is run rather than assumed. Only a
+ * comment that is one whole `key: value,` line is an example; the rest is prose.
+ */
+function workerWithExamplesEnabled() {
+	const enabled = configSource.replaceAll(/^(\s*)\/\/ (\w+: .+,)$/gm, "$1$2");
+	const { outputText, diagnostics } = ts.transpileModule(enabled, {
+		reportDiagnostics: true,
+		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+	});
+	expect(diagnostics).toEqual([]);
+	const cjs = { exports: {} as { default: typeof config } };
+	new Function("require", "module", "exports", outputText)(() => cfConfig, cjs, cjs.exports);
+	return cjs.exports.default({ mode: "dev", isPreview: false }).worker as {
+		env: Record<string, unknown>;
+		assets: Record<string, unknown>;
+	};
+}
+
+describe("optional bindings", () => {
+	it("work as written once uncommented", () => {
+		expect(workerWithExamplesEnabled().env).toMatchObject({
+			API_TOKEN: { type: "secret" },
+			SESSION: { type: "kv", id: "<kv-namespace-id>" },
+			QUEUE: { type: "queue", name: "my-queue" },
+		});
+	});
+
+	it("names the command that produces a real namespace id", () => {
+		expect(configSource).toMatch(/cf kv namespaces create/);
+	});
+});
+
+describe("assets routing", () => {
+	it("documents each knob, so the current behaviour reads as chosen rather than defaulted", () => {
+		expect(workerWithExamplesEnabled().assets).toEqual({
+			htmlHandling: "auto-trailing-slash",
+			notFoundHandling: "none",
+			runWorkerFirst: false,
+		});
+	});
+});

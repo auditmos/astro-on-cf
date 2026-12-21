@@ -1,21 +1,39 @@
 ---
 paths:
-  - "wrangler.jsonc"
+  - "cloudflare.config.ts"
+  - ".dev.vars*"
 ---
 
 # Cloudflare Deployment Rules
 
+The config is `cloudflare.config.ts` and the CLI is `cf`. Cloudflare's docs often show Wrangler: translate with `pnpm cf cli search "<task>"`, and never add a `wrangler.jsonc`.
+
+## Environments
+
+- `--mode` selects the environment: `dev`, `staging`, `prod`. Nothing else does; the `CLOUDFLARE_ENV` binding is a label for the app to read
+- Never deploy, build or preview for production with `--mode production`. It is the mode of a build that names none, so `astro.config.mjs` refuses it
+- A value that differs per environment is an expression on `environment` in the config. Everything else is shared by all three
+
+## Secrets
+
+- Declare every secret in the config's `secrets`. An undeclared key in `.dev.vars` is dropped without a message
+- Keep each `.dev.vars.<mode>` complete. It replaces `.dev.vars`; the two are never merged
+- A missing secret fails neither the build nor `pnpm dev`. Code that needs one throws an `InvariantError` when it is absent
+- Never read a secret in a page with `export const prerender = true`: the build runs it with the local values and writes the result into public HTML
+- Never put a secret in `bindings.text()`: it is committed, and readable in the dashboard
+- Deployed Worker: `pnpm cf workers secrets update <NAME> --worker <worker> --type secret_text`, value on standard input. First deploy: `pnpm deploy:staging --secrets-file .dev.vars.staging`, which expands `$VAR` inside values and lets variables of the shell override the file, so set a value containing `$` with the first command
+
 ## Custom Domains vs Routes
 
-- Prefer `custom_domain: true` over `routes` with `zone_name` — custom domains auto-create DNS records and SSL certs; routes require manual DNS setup
-- Routes with `zone_name` need a pre-existing proxied DNS record or requests fail with `ERR_NAME_NOT_RESOLVED`
+- Prefer `domains` over a fetch trigger with a `zone` — custom domains auto-create DNS records and SSL certs; routes require manual DNS setup
+- A fetch trigger's `zone` needs a pre-existing proxied DNS record or requests fail with `ERR_NAME_NOT_RESOLVED`
 
-```jsonc
+```ts
 // Good: auto-creates DNS + SSL
-"routes": [{ "pattern": "app.example.com", "custom_domain": true }]
+domains: ["app.example.com"],
 
 // Fragile: requires manual DNS record
-"routes": [{ "pattern": "app.example.com/*", "zone_name": "example.com" }]
+triggers: [triggers.fetch({ pattern: "app.example.com/*", zone: "example.com" })],
 ```
 
 ## HTTP→HTTPS Enforcement

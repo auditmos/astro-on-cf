@@ -8,18 +8,19 @@
 		"node": ">=24.0.0"
 	},
 	"scripts": {
-		"prepare": "simple-git-hooks && wrangler types",
+		"prepare": "simple-git-hooks && cf workers types",
 		"init-project": "tsx scripts/init-project.ts",
 		"gen:llms-txt": "tsx scripts/generate-llms-txt.ts",
 		"dev": "astro dev --port 3000",
-		"build": "astro build",
+		"build": "astro build --mode dev",
 		"perf:report": "node scripts/report-client-assets.ts",
 		"preview": "astro preview",
 		"astro": "astro",
-		"deploy:dev": "pnpm run build && wrangler deploy --env dev",
-		"deploy:staging": "pnpm run build && wrangler deploy --env staging",
-		"deploy:production": "pnpm run build && wrangler deploy --env production",
-		"cf-typegen": "wrangler types",
+		"cf": "cf",
+		"deploy:dev": "cf deploy --mode dev",
+		"deploy:staging": "cf deploy --mode staging",
+		"deploy:production": "cf deploy --mode prod",
+		"cf-typegen": "cf workers types",
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"test:coverage": "vitest run --coverage",
@@ -37,7 +38,7 @@
 		"deps:major:report": "tsx scripts/report-majors.ts"
 	},
 	"dependencies": {
-		"@astrojs/cloudflare": "^14.4.11",
+		"@astrojs/cloudflare": "^15.0.0",
 		"@tailwindcss/vite": "^4.3.5",
 		"astro": "^7.5.2",
 		"tailwindcss": "^4.3.5",
@@ -50,6 +51,7 @@
 		"@semantic-release/git": "^10.0.1",
 		"@types/node": "^24.19.5",
 		"@vitest/coverage-v8": "^5.1.2",
+		"cf": "^1.2.0",
 		"execa": "^9.6.1",
 		"knip": "^6.56.0",
 		"semantic-release": "^25.0.9",
@@ -58,7 +60,6 @@
 		"tsx": "^4.23.16",
 		"typescript": "^5.9.3",
 		"vitest": "^5.1.2",
-		"wrangler": "^4.176.0",
 		"yaml": "^2.9.1"
 	},
 	"simple-git-hooks": {

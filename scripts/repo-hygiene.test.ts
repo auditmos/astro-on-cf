@@ -1,10 +1,10 @@
 /**
  * Contract test for repository hygiene (issue #23).
  *
- * Four independent defects share one verification — a clean working tree and a
+ * Five independent defects share one verification — a clean working tree and a
  * green toolchain — so they share one test file:
  *
- * 1. **A tracked generated file.** `worker-configuration.d.ts` was committed *and*
+ * 1. **A tracked generated file.** The generated `Env` types were committed *and*
  *    listed in `.gitignore`. An ignore entry does nothing to an already-tracked
  *    path, so the repository stated two contradictory intents and every dependency
  *    bump landed a half-megabyte diff. `prepare` already regenerates it, so
@@ -16,6 +16,9 @@
  *    move it while every other dependency tracked.
  * 4. **A stale dead-code ignore.** `ignoreDependencies` named a package copied from
  *    a sibling template that this repository has never depended on.
+ * 5. **An ignored template.** `.dev.vars.*` is ignored, and the `*.example` files are
+ *    exceptions to it. `cf migrate` appends its own `.dev.vars*` after them, which
+ *    ignores the templates again (issue #41).
  *
  * This test reads repository state rather than application logic, so it shells out
  * to git — tracked-ness is a fact only git holds — and parses the workflow YAML the
@@ -29,7 +32,7 @@ import { parse } from "yaml";
 import { stripJsonc } from "./init-project-lib";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const GENERATED_TYPES = "worker-configuration.d.ts";
+const GENERATED_TYPES = ".cloudflare/types/index.d.ts";
 
 type PackageJson = {
 	engines?: Record<string, string>;
@@ -85,8 +88,27 @@ describe("generated Cloudflare types", () => {
 		const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8")) as {
 			scripts?: Record<string, string>;
 		};
-		expect(pkg.scripts?.prepare).toMatch(/wrangler types/);
+		expect(pkg.scripts?.prepare).toMatch(/cf workers types/);
 	});
+});
+
+describe("secret files", () => {
+	const isIgnored = (file: string) =>
+		git("check-ignore", "--no-index", "-q", "--", file).status === 0;
+
+	it.each([".dev.vars.example", ".dev.vars.staging.example", ".dev.vars.prod.example"])(
+		"ships the %s template",
+		(file) => {
+			expect(isIgnored(file)).toBe(false);
+		},
+	);
+
+	it.each([".dev.vars", ".dev.vars.staging", ".dev.vars.prod", ".dev.vars.production", ".env"])(
+		"never commits %s",
+		(file) => {
+			expect(isIgnored(file)).toBe(true);
+		},
+	);
 });
 
 describe("Node major", () => {

@@ -6,20 +6,22 @@ import {
 } from "./compat-date-lib";
 
 describe("readCompatibilityDate", () => {
-	it("reads the date from JSONC with comments", () => {
-		const source = `{
-			// the runtime contract
-			"name": "app",
-			"compatibility_date": "2026-05-25" // bumped weekly
-		}`;
+	it("reads the date from a config with comments", () => {
+		const source = `export default defineConfig({
+			worker: {
+				// compatibilityDate: "2020-01-01" was the first one
+				compatibilityDate: "2026-05-25", // bumped weekly
+			},
+		});`;
 		expect(readCompatibilityDate(source)).toBe("2026-05-25");
 	});
 
 	it.each([
-		["missing", `{ "name": "app" }`],
-		["not a string", `{ "compatibility_date": 20260525 }`],
-		["not ISO", `{ "compatibility_date": "25-05-2026" }`],
-		["not a calendar day", `{ "compatibility_date": "2026-02-30" }`],
+		["missing", 'name: "app",'],
+		["not a string literal", "compatibilityDate: DATE,"],
+		["not ISO", 'compatibilityDate: "25-05-2026",'],
+		["not a calendar day", 'compatibilityDate: "2026-02-30",'],
+		["there twice", 'compatibilityDate: "2026-05-25",\ncompatibilityDate: "2026-05-26",'],
 	])("throws when the date is %s", (_label, source) => {
 		expect(() => readCompatibilityDate(source)).toThrow(CompatDateError);
 	});

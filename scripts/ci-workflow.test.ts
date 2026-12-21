@@ -201,8 +201,8 @@ describe("compat-date workflow", () => {
 		expect(indexOfRun("scripts/compat-date.ts")).toBeGreaterThan(install);
 	});
 
-	it("writes the planned target into wrangler.jsonc", () => {
-		const bump = all.find((step) => step.run?.includes("wrangler.jsonc"));
+	it("writes the planned target into cloudflare.config.ts", () => {
+		const bump = all.find((step) => step.run?.includes("cloudflare.config.ts"));
 		expect(String(bump?.env?.TARGET)).toContain("steps.plan.outputs.target");
 	});
 

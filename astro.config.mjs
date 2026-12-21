@@ -9,7 +9,7 @@ export default defineConfig({
 	// The origin canonical URLs, the sitemap and robots.txt resolve against. Read
 	// from the environment because the value is per-clone and per-environment, and
 	// baked at build time — `SITE_URL=https://staging.example.com pnpm deploy:staging`
-	// carries it through, since every deploy script builds first.
+	// carries it through, since `cf deploy` builds first.
 	//
 	// The fallback is a placeholder on purpose: it is visibly wrong in a sitemap,
 	// where a plausible-looking guess would not be. Unset, the endpoints and the
@@ -25,8 +25,8 @@ export default defineConfig({
 		// Worker needs no image binding at all.
 		//
 		// Need remote or on-demand transforms? Set `runtime: "cloudflare-binding"`,
-		// enable Cloudflare Images on the zone, and add an `images` binding to
-		// wrangler.jsonc — the adapter will use yours rather than inventing one.
+		// enable Cloudflare Images on the zone, and add a `bindings.images()` to
+		// cloudflare.config.ts — the adapter will use yours rather than inventing one.
 		// https://developers.cloudflare.com/images/transform-images/bindings/
 		imageService: { build: "compile", runtime: "passthrough" },
 	}),
@@ -36,13 +36,28 @@ export default defineConfig({
 	// explicit `{" "}` renders the same under both.
 	compressHTML: true,
 	vite: {
-		plugins: [tailwindcss()],
+		plugins: [
+			tailwindcss(),
+			{
+				// Every deploy builds first, and a build that names no mode runs as
+				// `production`. Refusing it means nothing deploys without naming its
+				// environment, and `--mode production`, a likely slip for `--mode prod`,
+				// fails instead of building for dev.
+				name: "require-mode",
+				apply: "build",
+				config(_config, { mode }) {
+					if (mode === "production") {
+						throw new Error("Name the environment to build for: --mode dev, staging or prod.");
+					}
+				},
+			},
+		],
 		// Astro 7 pre-bundles whatever any file under src/ imports, tests included. A
 		// test's Node-only dependency (execa) then stops `astro dev` from starting. Set
 		// per environment: the adapter does not forward a top-level `entries`.
 		environments: { ssr: { optimizeDeps: { entries: ["!src/**/*.test.ts"] } } },
-		// Emits .js.map alongside the Worker bundle. wrangler.jsonc sets
-		// upload_source_maps so production stack traces resolve to source.
+		// Emits .mjs.map alongside the Worker bundle. `cf deploy` uploads every map in
+		// the build output, so production stack traces resolve to source.
 		build: { sourcemap: true },
 	},
 });

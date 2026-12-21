@@ -10,7 +10,7 @@ Use it as the starting point for your next project — clone it, rename it, deci
 
 1. Click **Use this template** on GitHub (or `gh repo create --template`).
 2. `pnpm install`.
-3. `pnpm run init-project` — prompts for a kebab-case project name, renames `wrangler.jsonc` + `package.json`, and fans out `.env.example` → `.env` and `.dev.vars{,.staging,.production}.example` → `.dev.vars` / `.dev.vars.staging` / `.dev.vars.production`. Pass `--with-db` to add the Drizzle/Neon data layer scaffolding. Idempotent — re-runnable, never overwrites filled-in files.
+3. `pnpm run init-project` — prompts for a kebab-case project name, renames `cloudflare.config.ts` + `package.json`, and fans out `.env.example` → `.env` and `.dev.vars{,.staging,.prod}.example` → `.dev.vars` / `.dev.vars.staging` / `.dev.vars.prod`. Pass `--with-db` to add the Drizzle/Neon data layer scaffolding. Idempotent — re-runnable, never overwrites filled-in files.
 4. *(Only if `--with-db`)* Provision a Neon database and fill `DATABASE_HOST/USERNAME/PASSWORD` in `.dev.vars` (and the staging/production variants when you deploy them).
 5. Run `pnpm cf-typegen && pnpm dev`.
 
@@ -18,10 +18,10 @@ See [Quick Start](#quick-start) below for the dev-loop commands.
 
 ## Why this template
 
-- **Edge-first** — Astro `output: "server"` running on Cloudflare Workers via `@astrojs/cloudflare`. Bindings typed automatically through `worker-configuration.d.ts`.
+- **Edge-first** — Astro `output: "server"` running on Cloudflare Workers via `@astrojs/cloudflare`. Bindings typed automatically from `cloudflare.config.ts`.
 - **No framework lock-in** — pure Astro by default. Add React/Vue/Svelte islands per project with `pnpm astro add <integration>` only when you actually need them.
 - **Type-safe end-to-end** — `astro check` + strict TypeScript, Zod at every endpoint boundary, typed Cloudflare `Env`.
-- **Three-env wrangler** — `dev`, `staging`, `production` blocks shipped out of the box, one Worker each. Deploy with `pnpm deploy:staging` / `pnpm deploy:production`.
+- **Three environments** — `dev`, `staging`, `production` shipped out of the box, one Worker each. Deploy with `pnpm deploy:staging` / `pnpm deploy:production`.
 - **Agent-friendly** — project rules in `.claude/rules/` load automatically; the situational ones (deployment, Tailwind, Drizzle) only once the agent opens a matching file. Mirrors the conventions of every other Auditmos template repo (`saas-on-cf`, `tstack-on-cf`, `hono-on-cf`).
 
 ## Quick Start
@@ -44,11 +44,12 @@ The app runs on http://localhost:3000.
 | Script | Purpose |
 |--------|---------|
 | `pnpm dev` | Dev server on port 3000 (Astro + Vite) |
-| `pnpm build` | Production build to `./dist` |
+| `pnpm build` | Optimised build of the dev environment, to `.cloudflare/output` |
 | `pnpm perf:report` | Report raw and Brotli sizes of built client JS and CSS after `pnpm build` |
-| `pnpm preview` | Preview the production build locally |
+| `pnpm preview` | Preview the last build locally |
 | `pnpm deploy:dev` / `pnpm deploy:staging` / `pnpm deploy:production` | Build and deploy to the named Cloudflare environment |
-| `pnpm cf-typegen` | Generate `Env` types from `wrangler.jsonc` |
+| `pnpm cf-typegen` | Generate `Env` types from `cloudflare.config.ts` |
+| `pnpm cf <command>` | Cloudflare's CLI: sign in, secrets, logs, resources |
 | `pnpm test` / `pnpm test:watch` / `pnpm test:coverage` | Vitest |
 | `pnpm types` | `astro check` + `tsc --noEmit` |
 | `pnpm lint` / `pnpm lint:fix` | Biome check / auto-fix |
@@ -60,7 +61,7 @@ The app runs on http://localhost:3000.
 
 If you opted into the data layer with `--with-db`, you also get `db:generate:{dev,staging,production}`, `db:migrate:*`, `db:pull:*`, `db:studio`, and `db:seed:*` — all wired through `@dotenvx/dotenvx`.
 
-CI publishes the client asset report in the job summary after each build. It counts each emitted JS and CSS file in `dist/client` once, including chunks used only by some routes. To measure a specific route's first view, check a cold browser load of `pnpm preview` for the files it requests and any JS or CSS inlined in the HTML.
+CI publishes the client asset report in the job summary after each build. It counts each emitted JS and CSS file in the Worker's assets once, including chunks used only by some routes. To measure a specific route's first view, check a cold browser load of `pnpm preview` for the files it requests and any JS or CSS inlined in the HTML.
 
 ## Project Structure
 
@@ -98,7 +99,7 @@ implementation plans.
 
 ### Worker configuration
 
-[`wrangler.jsonc`](./wrangler.jsonc) is the source of truth — read the values there,
+[`cloudflare.config.ts`](./cloudflare.config.ts) is the source of truth — read the values there,
 not here. This README used to reproduce the file inline, which meant the weekly
 dependency bot bumped the real compatibility date and left the copy a little more
 wrong every time. The copy is gone rather than synced: teaching the bot to rewrite
@@ -108,16 +109,17 @@ copy is reintroduced.
 What the file declares:
 
 - Worker name, entrypoint, compatibility date and flags (`nodejs_compat`)
-- `assets` — `./dist` served through the `ASSETS` binding
-- `observability` with an explicit head sampling rate, plus source map upload
-- Three `env` blocks — `dev`, `staging`, `production` — one Worker each
-- Commented example blocks for the bindings you are most likely to add next
+- The three environments, one Worker each, and the `--mode` that selects each
+- `secrets` — the secrets the Worker reads; one missing here never reaches `env`
+- Static assets served through the `ASSETS` binding
+- `observability` with an explicit head sampling rate
+- Commented examples for the bindings you are most likely to add next
 
 Conventions:
 
-- Use `wrangler.jsonc`, not `.toml`.
-- Prefer `custom_domain: true` over routes with `zone_name` — see [`.claude/rules/cloudflare-deployment.md`](./.claude/rules/cloudflare-deployment.md).
-- Run `pnpm cf-typegen` whenever you add bindings to regenerate `worker-configuration.d.ts`.
+- One CLI: `cf`. Wrangler does not read `cloudflare.config.ts`, so don't add it back.
+- Prefer `domains` over fetch triggers with a `zone` — see [`.claude/rules/cloudflare-deployment.md`](./.claude/rules/cloudflare-deployment.md).
+- `env` is typed from the file itself. The generated part (`.cloudflare/types/`) is not committed: `pnpm install`, `pnpm dev` and `pnpm build` write it, and so does `pnpm cf-typegen`.
 
 ### Accessing bindings
 
@@ -133,7 +135,29 @@ The `Astro.locals.runtime` proxy was removed in Astro 6 — `import { env } from
 
 ### Secrets & environments
 
-Per-environment vars live in `.dev.vars` / `.dev.vars.staging` / `.dev.vars.production`, never committed. This matches the wrangler convention — `.dev.vars.<env>` is loaded ahead of `.dev.vars` when `CLOUDFLARE_ENV=<env>` is set ([docs](https://developers.cloudflare.com/workers/configuration/secrets/#local-development-with-secrets)). For staging/production, mirror the same keys as Cloudflare secrets via `wrangler secret put --env <name>`.
+Local secrets live in files that are never committed, and the mode picks **one** of them:
+
+| Command | Mode | File |
+|---------|------|------|
+| `pnpm dev` | `development` | `.dev.vars` |
+| `pnpm dev --mode staging` | `staging` | `.dev.vars.staging` |
+| `pnpm dev --mode prod` | `prod` | `.dev.vars.prod` |
+
+`.dev.vars.<mode>` replaces `.dev.vars`; the two are not merged, so each file holds every key.
+
+To add a secret:
+
+1. Declare it in `cloudflare.config.ts`, in `secrets`: `API_TOKEN: bindings.secret(),`. Undeclared, it never reaches `env`.
+2. Add it to every `.dev.vars*` file you use.
+3. Give each deployed Worker its own value. The command reads the value from standard input:
+
+```bash
+pnpm cf workers secrets update API_TOKEN --worker <project>-staging --type secret_text
+```
+
+A Worker that does not exist yet cannot take one, so send the secrets with its first deploy: `pnpm deploy:staging --secrets-file .dev.vars.staging`.
+
+A build or `pnpm dev` with a secret missing does not fail, so code that needs one should throw an `InvariantError` without it. More in [`.claude/rules/cloudflare-deployment.md`](./.claude/rules/cloudflare-deployment.md).
 
 ### Site URL, sitemap and robots
 
@@ -158,14 +182,20 @@ routes to enumerate. Link-preview tags come from the same module,
 ### Deploying
 
 ```bash
-pnpm deploy:dev         # build + wrangler deploy --env dev
-pnpm deploy:staging     # build + wrangler deploy --env staging
-pnpm deploy:production  # build + wrangler deploy --env production
+pnpm cf auth login      # once per machine
+
+pnpm deploy:dev         # cf deploy --mode dev
+pnpm deploy:staging     # cf deploy --mode staging
+pnpm deploy:production  # cf deploy --mode prod
 ```
 
-Every deploy command names its environment, and there is deliberately no environment-less one. The old bare script was unreachable — `deploy` is a pnpm built-in (workspace deploy), so the package manager answered instead of the script — and the wrangler invocation it wrapped published to the *top-level* Worker, which none of the three `env` blocks owns. That is a fourth live Worker nobody manages. `scripts/deploy-scripts.test.ts` fails if such a script is reintroduced.
+Each one builds, then deploys. Add `--dry-run` to build and validate without deploying; it needs no sign-in.
 
-**Deploys are manual by design.** CI gates lint, types, tests, dead code and the production build, but never ships — a template its consumers clone must not demand a `CLOUDFLARE_API_TOKEN` they have not created. To automate it for your own project, add a workflow step running one of the commands above with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the job environment; see [Wrangler CI/CD](https://developers.cloudflare.com/workers/wrangler/ci-cd/).
+Every deploy names its environment, and one that does not fails: a build without `--mode` runs as `production`, and `astro.config.mjs` refuses to build in that mode. That is also why production's mode is `prod`. `deploy` alone cannot be a script here, since pnpm has a built-in command of that name. `scripts/deploy-scripts.test.ts` and `scripts/cloudflare-config.test.ts` hold all of this in place.
+
+The first deploy creates the KV namespace Astro sessions use (`SESSION`). Pass `--no-provision` to make it fail instead of creating anything.
+
+**Deploys are manual by design.** CI gates lint, types, tests, dead code and the build, but never ships — a template its consumers clone must not demand a `CLOUDFLARE_API_TOKEN` they have not created. To automate it for your own project, add a workflow step running one of the commands above with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the job environment; see [`cf` in CI](https://developers.cloudflare.com/cf/ci/).
 
 ## Optional: Drizzle + Neon data layer
 
@@ -174,7 +204,7 @@ Re-run `pnpm run init-project --with-db` (or pass the flag the first time) to sc
 - `drizzle-{dev,staging,production}.config.ts`
 - `src/db/{setup.ts,errors.ts,schema.ts,index.ts}` (`getDb()` throws `InvariantError` before `initDatabase()`; `errors.ts` holds `isUniqueViolation`) and `src/db/migrations/{dev,staging,production}/`
 - `db:*` scripts wired through `@dotenvx/dotenvx`
-- `DATABASE_HOST/USERNAME/PASSWORD` keys in every `.dev.vars{,.staging,.production}.example`
+- `DATABASE_HOST/USERNAME/PASSWORD` declared as secrets in `cloudflare.config.ts`, with keys in every `.dev.vars{,.staging,.prod}.example`
 
 Same conventions as `tstack-on-cf` and `hono-on-cf`: domain-per-folder, narrow public API, per-env migration directories.
 
