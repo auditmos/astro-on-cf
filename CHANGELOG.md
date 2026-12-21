@@ -1,3 +1,15 @@
+# [2.1.0](https://github.com/auditmos/astro-on-cf/compare/v2.0.1...v2.1.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **init-project:** add the database keys to .dev.vars with --with-db ([fab0985](https://github.com/auditmos/astro-on-cf/commit/fab09850265913cb631b90149b3f9539e762ac37))
+
+
+### Features
+
+* **secrets:** check secret declarations in tests and pnpm dev ([05c0541](https://github.com/auditmos/astro-on-cf/commit/05c05412decd2312f83f3a73941544220e7b64e0))
+
 ## [2.0.1](https://github.com/auditmos/astro-on-cf/compare/v2.0.0...v2.0.1) (2026-12-21)
 
 # [2.0.0](https://github.com/auditmos/astro-on-cf/compare/v1.9.4...v2.0.0) (2026-12-21)
