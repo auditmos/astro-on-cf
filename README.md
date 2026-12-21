@@ -157,7 +157,7 @@ To add a secret:
 pnpm cf workers secrets update API_TOKEN --worker <project>-staging --type secret_text
 ```
 
-A Worker that does not exist yet cannot take one, so send the secrets with its first deploy: `pnpm deploy:staging --secrets-file .dev.vars.staging`. That uploads every key in the file, declared or not. Without a value for each declared secret, the first deploy fails.
+A Worker that does not exist yet cannot take one, so send the secrets with its first deploy: `pnpm deploy:staging --secrets-file .dev.vars.staging`. That uploads every key in the file, declared or not. If a declared secret is missing from the file, the first deploy fails; one left empty is uploaded empty, and the deploy succeeds.
 
 `pnpm dev` only warns about a secret that is missing, empty or undeclared, and a build says nothing, so code that needs one should throw an `InvariantError` without it. More in [`.claude/rules/cloudflare-deployment.md`](./.claude/rules/cloudflare-deployment.md).
 

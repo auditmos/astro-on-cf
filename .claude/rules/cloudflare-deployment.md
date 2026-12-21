@@ -23,7 +23,7 @@ The config is `cloudflare.config.ts` and the CLI is `cf`. Cloudflare's docs ofte
 - A missing or empty secret does not fail the build, and `pnpm dev` only warns. Code that needs one throws an `InvariantError` when it is absent
 - Never read a secret in a page with `export const prerender = true`: the build runs it with the local values and writes the result into public HTML
 - Never put a secret in `bindings.text()`: it is committed, and readable in the dashboard
-- Deployed Worker: `pnpm cf workers secrets update <NAME> --worker <worker> --type secret_text`, value on standard input. First deploy: `pnpm deploy:staging --secrets-file .dev.vars.staging`, which fails when a declared secret has no value. It expands `$VAR` inside values and lets variables of the shell override the file, so set a value containing `$` with the first command
+- Deployed Worker: `pnpm cf workers secrets update <NAME> --worker <worker> --type secret_text`, value on standard input. First deploy: `pnpm deploy:staging --secrets-file .dev.vars.staging`. It fails when a declared secret is missing from the file, but uploads an empty one as an empty string. It expands `$VAR` inside values and lets variables of the shell override the file, so set a value containing `$` with the first command
 
 ## Custom Domains vs Routes
 
