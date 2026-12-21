@@ -44,15 +44,13 @@
 			"Bash(pnpm view:*)",
 			"Bash(pnpm lint:ci)",
 			"Bash(pnpm test *)",
-			"Bash(pnpm knip *)",
+			"Bash(pnpm knip)",
 			"Bash(pnpm vitest *)",
 			"Bash(pnpm install)",
 			"Bash(pnpm cf-typegen *)",
 			"Bash(gh repo view *)",
 			"Bash(gh issue list *)",
 			"Bash(gh issue view *)",
-			"Bash(gh issue create *)",
-			"Bash(gh issue comment *)",
 			"Bash(gh label list *)"
 		],
 		"deny": [
