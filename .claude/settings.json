@@ -23,44 +23,46 @@
 			}
 		]
 	},
-	"enabledPlugins": {
-		"ask@brainstormer": true,
-		"blueprint@brainstormer": true,
-		"carve@brainstormer": true,
-		"dispatch@brainstormer": true,
-		"lean@brainstormer": true,
-		"tdd@brainstormer": true,
-		"brainstorm@brainstormer": true
-	},
-	"extraKnownMarketplaces": {
-		"brainstormer": {
-			"source": {
-				"source": "github",
-				"repo": "auditmos/brainstormer"
-			}
-		}
-	},
 	"permissions": {
 		"allow": [
 			"Bash(tail:*)",
 			"Bash(cat:*)",
 			"Bash(grep:*)",
 			"Bash(find:*)",
-			"Bash(awk:*)",
 			"Bash(ls:*)",
 			"WebFetch(domain:docs.astro.build)",
-			"WebFetch(domain:tailwindcss.com/docs)",
+			"WebFetch(domain:tailwindcss.com)",
 			"WebFetch(domain:developers.cloudflare.com)",
-			"WebFetch(domain:hono.dev/docs)",
+			"WebFetch(domain:hono.dev)",
 			"WebFetch(domain:pnpm.io)",
-			"WebFetch(domain:vite.dev/guide/)",
-			"WebFetch(domain:orm.drizzle.team/docs/overview)",
-			"WebFetch(domain:neon.com/docs/introduction)",
+			"WebFetch(domain:vite.dev)",
+			"WebFetch(domain:orm.drizzle.team)",
+			"WebFetch(domain:neon.com)",
 			"mcp__ide__getDiagnostics",
 			"Bash(pnpm types:*)",
 			"Bash(pnpm lint:*)",
-			"Bash(pnpm view:*)"
+			"Bash(pnpm view:*)",
+			"Bash(pnpm lint:ci)",
+			"Bash(pnpm test *)",
+			"Bash(pnpm knip *)",
+			"Bash(pnpm vitest *)",
+			"Bash(pnpm install)",
+			"Bash(pnpm cf-typegen *)",
+			"Bash(gh repo view *)",
+			"Bash(gh issue list *)",
+			"Bash(gh issue view *)",
+			"Bash(gh issue create *)",
+			"Bash(gh issue comment *)",
+			"Bash(gh label list *)"
 		],
-		"deny": ["Bash(rm -rf:*)", "Read(./.env)", "Read(./.env.*)"]
+		"deny": [
+			"Bash(rm -rf:*)",
+			"Read(./.env)",
+			"Read(./.env.*)",
+			"Read(!.env.example)",
+			"Read(./.dev.vars)",
+			"Read(./.dev.vars.*)",
+			"Read(!.dev.vars*.example)"
+		]
 	}
 }
