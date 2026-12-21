@@ -66,6 +66,7 @@ pnpm types                # astro check + tsc --noEmit
 pnpm lint                 # biome check .
 pnpm lint:fix             # biome check --write .
 pnpm knip                 # unused files / deps / exports
+pnpm gen:llms-txt         # regenerate llms.txt after editing AGENTS.md or .claude/rules/ (a test checks it)
 
 pnpm deps                 # check minor + patch updates
 pnpm deps:update          # apply them

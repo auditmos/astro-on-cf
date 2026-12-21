@@ -191,6 +191,8 @@ pnpm deploy:production  # cf deploy --mode prod
 
 Each one builds, then deploys. Add `--dry-run` to build and validate without deploying; it needs no sign-in.
 
+Instead of signing in, you can set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env`. A token there takes precedence over the login.
+
 Every deploy names its environment, and one that does not fails: a build without `--mode` runs as `production`, and `astro.config.mjs` refuses to build in that mode. That is also why production's mode is `prod`. `deploy` alone cannot be a script here, since pnpm has a built-in command of that name. `scripts/deploy-scripts.test.ts` and `scripts/cloudflare-config.test.ts` hold all of this in place.
 
 The first deploy creates the KV namespace Astro sessions use (`SESSION`). Pass `--no-provision` to make it fail instead of creating anything.
