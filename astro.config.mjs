@@ -41,14 +41,17 @@ export default defineConfig({
 			tailwindcss(),
 			{
 				// Every deploy builds first, and a build that names no mode runs as
-				// `production`. Refusing it means nothing deploys without naming its
-				// environment, and `--mode production`, a likely slip for `--mode prod`,
-				// fails instead of building for dev.
+				// `production`. Only the command line tells that from `--mode production`
+				// (`cf` passes the flag on, and only when it was given one), so nothing
+				// deploys to production unless someone typed it.
 				name: "require-mode",
 				apply: "build",
 				config(_config, { mode }) {
-					if (mode === "production") {
-						throw new Error("Name the environment to build for: --mode dev, staging or prod.");
+					const named = /--mode[= ]production(?: |$)/.test(process.argv.join(" "));
+					if (mode === "production" && !named) {
+						throw new Error(
+							"Name the environment to build for: --mode dev, staging or production.",
+						);
 					}
 				},
 			},

@@ -10,8 +10,8 @@ The config is `cloudflare.config.ts` and the CLI is `cf`. Cloudflare's docs ofte
 
 ## Environments
 
-- `--mode` selects the environment: `dev`, `staging`, `prod`. Nothing else does; the `CLOUDFLARE_ENV` binding is a label for the app to read
-- Never deploy, build or preview for production with `--mode production`. It is the mode of a build that names none, so `astro.config.mjs` refuses it
+- `--mode` selects the environment: `dev`, `staging`, `production`. Nothing else does; the `CLOUDFLARE_ENV` binding is a label for the app to read
+- `production` is also the mode of a build that names none, so `astro.config.mjs` refuses it unless `--mode production` is on the command line. Never loosen that guard: it is all that stops a bare `cf deploy` from shipping to production
 - A value that differs per environment is an expression on `environment` in the config. Everything else is shared by all three
 
 ## Secrets
@@ -19,6 +19,7 @@ The config is `cloudflare.config.ts` and the CLI is `cf`. Cloudflare's docs ofte
 - Declare every secret in the config's `secrets`. `pnpm dev` drops an undeclared key and warns; `--secrets-file` uploads it, so it works deployed and not locally
 - Add a new secret's name to the three `.dev.vars*.example` files and to `SECRET_ENV_NAMES` in `src/api-errors/redaction.ts`. `scripts/cloudflare-config.test.ts` checks both
 - Keep each `.dev.vars.<mode>` complete. It replaces `.dev.vars`; the two are never merged
+- `astro check` (so `pnpm types`) and `astro sync` always run in mode `production`: they load `.dev.vars.production`, when it exists, into `process.env`. Code that runs there and reads `process.env` gets production's secrets
 - A missing or empty secret does not fail the build, and `pnpm dev` only warns. Code that needs one throws an `InvariantError` when it is absent
 - Never read a secret in a page with `export const prerender = true`: the build runs it with the local values and writes the result into public HTML
 - Never put a secret in `bindings.text()`: it is committed, and readable in the dashboard

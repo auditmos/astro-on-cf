@@ -10,7 +10,7 @@ Use it as the starting point for your next project — clone it, rename it, deci
 
 1. Click **Use this template** on GitHub (or `gh repo create --template`).
 2. `pnpm install`.
-3. `pnpm run init-project` — prompts for a kebab-case project name, renames `cloudflare.config.ts` + `package.json`, and fans out `.env.example` → `.env` and `.dev.vars{,.staging,.prod}.example` → `.dev.vars` / `.dev.vars.staging` / `.dev.vars.prod`. Pass `--with-db` to add the Drizzle/Neon data layer scaffolding. Idempotent — re-runnable, never overwrites filled-in files.
+3. `pnpm run init-project` — prompts for a kebab-case project name, renames `cloudflare.config.ts` + `package.json`, and fans out `.env.example` → `.env` and `.dev.vars{,.staging,.production}.example` → `.dev.vars` / `.dev.vars.staging` / `.dev.vars.production`. Pass `--with-db` to add the Drizzle/Neon data layer scaffolding. Idempotent — re-runnable, never overwrites filled-in files.
 4. *(Only if `--with-db`)* Provision a Neon database and fill `DATABASE_HOST/USERNAME/PASSWORD` in `.dev.vars` (and the staging/production variants when you deploy them).
 5. Run `pnpm cf-typegen && pnpm dev`.
 
@@ -141,7 +141,7 @@ Local secrets live in files that are never committed, and the mode picks **one**
 |---------|------|------|
 | `pnpm dev` | `development` | `.dev.vars` |
 | `pnpm dev --mode staging` | `staging` | `.dev.vars.staging` |
-| `pnpm dev --mode prod` | `prod` | `.dev.vars.prod` |
+| `pnpm dev --mode production` | `production` | `.dev.vars.production` |
 
 `.dev.vars.<mode>` replaces `.dev.vars`; the two are not merged, so each file holds every key.
 
@@ -187,14 +187,14 @@ pnpm cf auth login      # once per machine
 
 pnpm deploy:dev         # cf deploy --mode dev
 pnpm deploy:staging     # cf deploy --mode staging
-pnpm deploy:production  # cf deploy --mode prod
+pnpm deploy:production  # cf deploy --mode production
 ```
 
 Each one builds, then deploys. Add `--dry-run` to build and validate without deploying; it needs no sign-in.
 
 Instead of signing in, you can set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env`. A token there takes precedence over the login.
 
-Every deploy names its environment, and one that does not fails: a build without `--mode` runs as `production`, and `astro.config.mjs` refuses to build in that mode. That is also why production's mode is `prod`. `deploy` alone cannot be a script here, since pnpm has a built-in command of that name. `scripts/deploy-scripts.test.ts` and `scripts/cloudflare-config.test.ts` hold all of this in place.
+Every deploy names its environment, and one that does not fails: a build without `--mode` runs as `production`, and `astro.config.mjs` refuses that mode unless `--mode production` is on the command line. `deploy` alone cannot be a script here, since pnpm has a built-in command of that name. `scripts/deploy-scripts.test.ts` and `scripts/cloudflare-config.test.ts` hold all of this in place.
 
 The first deploy creates the KV namespace Astro sessions use (`SESSION`). Pass `--no-provision` to make it fail instead of creating anything.
 
@@ -207,7 +207,7 @@ Re-run `pnpm run init-project --with-db` (or pass the flag the first time) to sc
 - `drizzle-{dev,staging,production}.config.ts`
 - `src/db/{setup.ts,errors.ts,schema.ts,index.ts}` (`getDb()` throws `InvariantError` before `initDatabase()`; `errors.ts` holds `isUniqueViolation`) and `src/db/migrations/{dev,staging,production}/`
 - `db:*` scripts wired through `@dotenvx/dotenvx`
-- `DATABASE_HOST/USERNAME/PASSWORD` declared as secrets in `cloudflare.config.ts`, with keys in every `.dev.vars{,.staging,.prod}.example`
+- `DATABASE_HOST/USERNAME/PASSWORD` declared as secrets in `cloudflare.config.ts`, with keys in every `.dev.vars{,.staging,.production}.example`
 
 Same conventions as `tstack-on-cf` and `hono-on-cf`: domain-per-folder, narrow public API, per-env migration directories.
 

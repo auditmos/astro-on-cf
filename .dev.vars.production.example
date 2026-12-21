@@ -1,0 +1,3 @@
+# Production secrets — copy this to `.dev.vars.production` and fill in.
+# Read instead of `.dev.vars` by `--mode production`, so list every secret here.
+# Send them with the first deploy: `pnpm deploy:production --secrets-file .dev.vars.production`.

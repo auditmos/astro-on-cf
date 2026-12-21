@@ -3,25 +3,23 @@ import { bindings, defineConfig } from "cf/config";
 /**
  * `--mode` → the environment it selects, one Worker each.
  *
- * Production's mode is `prod`, not `production`: a build that names no mode runs as
- * `production`, so a bare `astro build` or `cf deploy` would ship to production.
- * `astro.config.mjs` refuses to build in that mode. It is listed here because Astro
- * always generates types in it (`astro check`, `astro sync`).
+ * A build that names no mode runs as `production` too, so a bare `astro build` or
+ * `cf deploy` would ship to production. This file cannot tell the two apart;
+ * `astro.config.mjs` can, and refuses the one nobody named.
  */
 const ENVIRONMENTS = {
 	dev: "dev",
 	staging: "staging",
-	prod: "production",
-	// The modes nobody typed: `astro dev` without `--mode`, and type generation.
+	production: "production",
+	// The mode of `astro dev` without `--mode`.
 	development: "dev",
-	production: "dev",
 } as const;
 
 function environmentFor(mode: string | undefined) {
 	// Only `cf` API commands have no mode. They read the account from this file.
 	if (mode === undefined) return ENVIRONMENTS.dev;
 	if (Object.hasOwn(ENVIRONMENTS, mode)) return ENVIRONMENTS[mode as keyof typeof ENVIRONMENTS];
-	throw new Error(`No environment for mode "${mode}". Use --mode dev, staging or prod.`);
+	throw new Error(`No environment for mode "${mode}". Use --mode dev, staging or production.`);
 }
 
 /**

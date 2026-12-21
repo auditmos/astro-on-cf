@@ -96,7 +96,7 @@ describe("secret files", () => {
 	const isIgnored = (file: string) =>
 		git("check-ignore", "--no-index", "-q", "--", file).status === 0;
 
-	it.each([".dev.vars.example", ".dev.vars.staging.example", ".dev.vars.prod.example"])(
+	it.each([".dev.vars.example", ".dev.vars.staging.example", ".dev.vars.production.example"])(
 		"ships the %s template",
 		(file) => {
 			expect(isIgnored(file)).toBe(false);

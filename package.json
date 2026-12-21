@@ -19,7 +19,7 @@
 		"cf": "cf",
 		"deploy:dev": "cf deploy --mode dev",
 		"deploy:staging": "cf deploy --mode staging",
-		"deploy:production": "cf deploy --mode prod",
+		"deploy:production": "cf deploy --mode production",
 		"cf-typegen": "cf workers types",
 		"test": "vitest run",
 		"test:watch": "vitest",

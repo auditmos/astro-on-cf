@@ -2,9 +2,10 @@
  * Contract test for the Worker runtime configuration.
  *
  * Environments (issue #41): `--mode` selects one Worker per environment, and nothing
- * may build without naming one. The implicit mode of a build is `production`, so both
- * halves are asserted: that mode never yields the production Worker, and the build
- * refuses it.
+ * may build without naming one. A build that names none runs as `production`, the same
+ * mode as a deliberate one, so only the command line tells them apart. Both halves are
+ * asserted: what the guard reads there, and that `cf` leaves the mode out when nobody
+ * gave one.
  *
  * Observability (issue #4): Cloudflare's Workers best-practices doc calls out
  * sampling rate as a deliberate production knob. Defaulting works, but for a
@@ -24,6 +25,7 @@
  * the suite red rather than quietly restoring the default.
  */
 
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
@@ -43,7 +45,7 @@ const workerFor = (mode: string | undefined) => config({ mode, isPreview: false 
 const ENVIRONMENTS = [
 	["dev", "dev"],
 	["staging", "staging"],
-	["prod", "production"],
+	["production", "production"],
 ] as const;
 
 describe("environments", () => {
@@ -55,14 +57,13 @@ describe("environments", () => {
 
 	it.each([
 		["astro dev", "development"],
-		["type generation, or a bare build that got past the guard", "production"],
 		["a cf API command", undefined],
 	])("the mode nobody typed is dev: %s", (_label, mode) => {
 		expect(workerFor(mode)).toEqual(workerFor("dev"));
 	});
 
-	it.each(["prodution", "stage", "toString"])("rejects the unknown mode %s", (mode) => {
-		expect(() => workerFor(mode)).toThrow(/--mode dev, staging or prod/);
+	it.each(["prod", "prodution", "stage", "toString"])("rejects the unknown mode %s", (mode) => {
+		expect(() => workerFor(mode)).toThrow(/--mode dev, staging or production/);
 	});
 });
 
@@ -78,15 +79,42 @@ describe("building without an environment", () => {
 		| ModeGuard
 		| undefined;
 
-	it("fails, so no deploy happens without naming its environment", () => {
-		expect(() => guard?.config({}, { mode: "production" })).toThrow(/--mode/);
+	/** Runs the guard as `astro build <args>` would. */
+	function build(mode: string, ...args: string[]) {
+		const { argv } = process;
+		process.argv = ["node", "astro", "build", ...args];
+		try {
+			guard?.config({}, { mode });
+		} finally {
+			process.argv = argv;
+		}
+	}
+
+	it.each([
+		["no mode", []],
+		["an empty one, as from `--mode $UNSET`", ["--mode"]],
+		["another flag where the mode belongs", ["--mode", "--force"]],
+	])("fails with %s, so no deploy happens without naming its environment", (_label, args) => {
+		expect(() => build("production", ...args)).toThrow(/--mode dev, staging or production/);
 	});
 
-	it("is allowed for every named mode", () => {
-		for (const [mode] of ENVIRONMENTS) {
-			expect(() => guard?.config({}, { mode })).not.toThrow();
-		}
+	it.each(ENVIRONMENTS)("is allowed with --mode %s", (mode) => {
+		expect(() => build(mode, "--mode", mode)).not.toThrow();
+		expect(() => build(mode, `--mode=${mode}`)).not.toThrow();
 	});
+
+	// The guard trusts `cf` not to fill in a mode of its own. An upgrade that starts to
+	// would let a bare `cf deploy` ship to production. `cf build` never uploads.
+	it("fails through `cf` too", () => {
+		const { status, stdout, stderr } = spawnSync("node_modules/.bin/cf", ["build"], {
+			cwd: ROOT,
+			encoding: "utf8",
+			timeout: 60_000,
+			killSignal: "SIGKILL",
+		});
+		expect(stdout + stderr).toMatch(/Name the environment to build for/);
+		expect(status).toBeGreaterThan(0);
+	}, 70_000);
 
 	it("guards builds only, since `astro check` always runs in that mode", () => {
 		expect(guard?.apply).toBe("build");
@@ -110,7 +138,7 @@ describe("secrets", () => {
 	it.each([
 		["dev", ".dev.vars.example"],
 		["staging", ".dev.vars.staging.example"],
-		["prod", ".dev.vars.prod.example"],
+		["production", ".dev.vars.production.example"],
 	])("--mode %s declares exactly the keys of %s", (mode, file) => {
 		const keys = Object.keys(parseEnv(readFileSync(resolve(ROOT, file), "utf8")));
 		expect(keys.sort()).toEqual(secretNames(workerFor(mode).env).sort());
@@ -118,7 +146,7 @@ describe("secrets", () => {
 
 	it("are all in SECRET_ENV_NAMES (src/api-errors/redaction.ts), so no error log shows one", () => {
 		const value = "a-secret-value";
-		const logged = secretNames(workerFor("prod").env).filter((name) =>
+		const logged = secretNames(workerFor("production").env).filter((name) =>
 			JSON.stringify(describeThrown(new Error(value), { [name]: value })).includes(value),
 		);
 		expect(logged).toEqual([]);
