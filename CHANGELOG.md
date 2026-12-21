@@ -1,3 +1,19 @@
+# [3.0.0](https://github.com/auditmos/astro-on-cf/compare/v2.1.0...v3.0.0) (2026-12-21)
+
+
+### Features
+
+* **deploy:** call production's mode production ([8a99113](https://github.com/auditmos/astro-on-cf/commit/8a99113a271971b5f57707bd6b519a7ea3344c54))
+
+
+### BREAKING CHANGES
+
+* **deploy:** `--mode prod` is now `--mode production`, and
+`.dev.vars.prod` is now `.dev.vars.production`. Rename the file in existing
+projects: under the old name it is no longer read.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
 # [2.1.0](https://github.com/auditmos/astro-on-cf/compare/v2.0.1...v2.1.0) (2026-12-21)
 
 
