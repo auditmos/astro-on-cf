@@ -182,7 +182,7 @@ export const DB_SECRETS = ["DATABASE_HOST", "DATABASE_USERNAME", "DATABASE_PASSW
 /**
  * Declare the `names` missing from the `const secrets = { … }` object of a
  * cloudflare.config.ts, editing its text so every other line stays as it is: a secret
- * not declared there never reaches the Worker's `env`. Text without that object, on
+ * not declared there is missing from `env` in `pnpm dev`. Text without that object, on
  * lines of its own as the template has it, comes back unchanged as "unrecognised".
  */
 export function addSecrets(

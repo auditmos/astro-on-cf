@@ -2,6 +2,7 @@
 import cloudflare from "@astrojs/cloudflare";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
+import { localSecretWarnings } from "./scripts/local-secrets.ts";
 
 // https://astro.build/config
 export default defineConfig({
@@ -49,6 +50,14 @@ export default defineConfig({
 					if (mode === "production") {
 						throw new Error("Name the environment to build for: --mode dev, staging or prod.");
 					}
+				},
+			},
+			{
+				name: "local-secrets",
+				async configureServer({ config: { envDir, mode, logger, server } }) {
+					// `astro check` and `astro sync` start a server too, in middleware mode.
+					if (envDir === false || server.middlewareMode) return;
+					for (const warning of await localSecretWarnings(envDir, mode)) logger.warn(warning);
 				},
 			},
 		],

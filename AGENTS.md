@@ -89,7 +89,7 @@ Access bindings through `import { env } from "cloudflare:workers"` — this is t
 
 `cloudflare.config.ts` declares three environments, each its own Worker, selected by mode: `--mode dev`, `--mode staging`, and `--mode prod` for production. A build that names no mode runs as `production`; `astro.config.mjs` refuses to build in it, so a build or deploy without `--mode` fails instead of shipping (`scripts/cloudflare-config.test.ts`). Deploy with `pnpm deploy:staging` / `pnpm deploy:production`. Deploys are manual by design — CI gates the build but never ships. The CLI is `cf`; Wrangler does not read this config, so don't add it.
 
-Secrets live in `.dev.vars` / `.dev.vars.staging` / `.dev.vars.prod` locally (never committed) and in each deployed Worker (`pnpm cf workers secrets update`). `.dev.vars.<mode>` replaces `.dev.vars`, never merges with it. A secret also has to be declared in the config's `secrets`, or it never reaches `env`.
+Secrets live in `.dev.vars` / `.dev.vars.staging` / `.dev.vars.prod` locally (never committed) and in each deployed Worker (`pnpm cf workers secrets update`). `.dev.vars.<mode>` replaces `.dev.vars`, never merges with it. Declare every secret in the config's `secrets`: `pnpm dev` drops an undeclared key, while `--secrets-file` uploads it. Add its name to the three `.dev.vars*.example` files and to `SECRET_ENV_NAMES` too (`scripts/cloudflare-config.test.ts` checks both).
 
 ## Verification
 

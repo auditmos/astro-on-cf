@@ -110,7 +110,7 @@ What the file declares:
 
 - Worker name, entrypoint, compatibility date and flags (`nodejs_compat`)
 - The three environments, one Worker each, and the `--mode` that selects each
-- `secrets` — the secrets the Worker reads; one missing here never reaches `env`
+- `secrets` — the secrets the Worker reads; `pnpm dev` drops one that is not declared here
 - Static assets served through the `ASSETS` binding
 - `observability` with an explicit head sampling rate
 - Commented examples for the bindings you are most likely to add next
@@ -147,17 +147,18 @@ Local secrets live in files that are never committed, and the mode picks **one**
 
 To add a secret:
 
-1. Declare it in `cloudflare.config.ts`, in `secrets`: `API_TOKEN: bindings.secret(),`. Undeclared, it never reaches `env`.
-2. Add it to every `.dev.vars*` file you use.
-3. Give each deployed Worker its own value. The command reads the value from standard input:
+1. Declare it in `cloudflare.config.ts`, in `secrets`: `API_TOKEN: bindings.secret(),`. Undeclared, it has no type and `pnpm dev` drops it.
+2. Add its name, without a value, to the three `.dev.vars*.example` files, and to `SECRET_ENV_NAMES` in `src/api-errors/redaction.ts`, which keeps its value out of the error log. A test fails until both are done.
+3. Add its value to every `.dev.vars*` file you use.
+4. Give each deployed Worker its own value. The command reads the value from standard input:
 
 ```bash
 pnpm cf workers secrets update API_TOKEN --worker <project>-staging --type secret_text
 ```
 
-A Worker that does not exist yet cannot take one, so send the secrets with its first deploy: `pnpm deploy:staging --secrets-file .dev.vars.staging`.
+A Worker that does not exist yet cannot take one, so send the secrets with its first deploy: `pnpm deploy:staging --secrets-file .dev.vars.staging`. That uploads every key in the file, declared or not. Without a value for each declared secret, the first deploy fails.
 
-A build or `pnpm dev` with a secret missing does not fail, so code that needs one should throw an `InvariantError` without it. More in [`.claude/rules/cloudflare-deployment.md`](./.claude/rules/cloudflare-deployment.md).
+`pnpm dev` only warns about a secret that is missing, empty or undeclared, and a build says nothing, so code that needs one should throw an `InvariantError` without it. More in [`.claude/rules/cloudflare-deployment.md`](./.claude/rules/cloudflare-deployment.md).
 
 ### Site URL, sitemap and robots
 

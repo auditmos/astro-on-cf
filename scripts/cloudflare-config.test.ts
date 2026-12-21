@@ -14,6 +14,10 @@
  * Source maps (issue #19): `cf deploy` uploads the maps it finds in the build output,
  * so emitting them is the whole switch.
  *
+ * Secrets: a declared one must be in the example of its environment, where people learn
+ * that it exists, and in the redaction list of the error log. An example with an
+ * undeclared key teaches a secret that is missing from `env` in `pnpm dev`.
+ *
  * Adapter decisions (issue #24): configured with no options, the adapter chose for
  * us — an images binding nobody asked for, and a SESSION KV binding with no id. Each
  * of those is now a stated choice, and each is asserted here so removing one turns
@@ -22,10 +26,13 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { parseEnv } from "node:util";
 import * as cfConfig from "cf/config";
 import ts from "typescript";
+import { describeThrown } from "@/api-errors/redaction";
 import astroConfig from "../astro.config.mjs";
 import config from "../cloudflare.config";
+import { secretNames } from "./local-secrets";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const configSource = readFileSync(resolve(ROOT, "cloudflare.config.ts"), "utf8");
@@ -96,6 +103,25 @@ describe.each(ENVIRONMENTS)("observability in --mode %s", (mode) => {
 	it("declares a head sampling rate in (0, 1]", () => {
 		expect(observability.headSamplingRate).toBeGreaterThan(0);
 		expect(observability.headSamplingRate).toBeLessThanOrEqual(1);
+	});
+});
+
+describe("secrets", () => {
+	it.each([
+		["dev", ".dev.vars.example"],
+		["staging", ".dev.vars.staging.example"],
+		["prod", ".dev.vars.prod.example"],
+	])("--mode %s declares exactly the keys of %s", (mode, file) => {
+		const keys = Object.keys(parseEnv(readFileSync(resolve(ROOT, file), "utf8")));
+		expect(keys.sort()).toEqual(secretNames(workerFor(mode).env).sort());
+	});
+
+	it("are all in SECRET_ENV_NAMES (src/api-errors/redaction.ts), so no error log shows one", () => {
+		const value = "a-secret-value";
+		const logged = secretNames(workerFor("prod").env).filter((name) =>
+			JSON.stringify(describeThrown(new Error(value), { [name]: value })).includes(value),
+		);
+		expect(logged).toEqual([]);
 	});
 });
 

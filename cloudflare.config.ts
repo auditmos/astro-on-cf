@@ -25,8 +25,9 @@ function environmentFor(mode: string | undefined) {
 }
 
 /**
- * Secrets the Worker reads, in every environment. One that is not declared here never
- * reaches `env`, whatever `.dev.vars` holds. `init-project --with-db` adds its own.
+ * Secrets the Worker reads, in every environment. `pnpm dev` drops one that is not
+ * declared here, while `cf deploy --secrets-file` uploads it all the same.
+ * `init-project --with-db` adds its own.
  */
 const secrets = {
 	// API_TOKEN: bindings.secret(),

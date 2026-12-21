@@ -6,7 +6,10 @@
  * run through `withApiErrors`.
  */
 
-/** The secrets `init-project --with-db` writes to `.dev.vars*`. */
+/**
+ * Every secret cloudflare.config.ts declares, which `scripts/cloudflare-config.test.ts`
+ * checks. These are the ones `init-project --with-db` adds.
+ */
 const SECRET_ENV_NAMES = ["DATABASE_USERNAME", "DATABASE_PASSWORD", "DATABASE_HOST"] as const;
 const MIN_SECRET_LENGTH = 8;
 const REDACTED = "[redacted]";
