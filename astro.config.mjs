@@ -30,8 +30,17 @@ export default defineConfig({
 		// https://developers.cloudflare.com/images/transform-images/bindings/
 		imageService: { build: "compile", runtime: "passthrough" },
 	}),
+	// Astro 7 defaults to "jsx", which drops whitespace containing a line break: two
+	// links on consecutive lines render as one word. This keeps HTML's rule, where a
+	// line break is a space, so reflowing a paragraph never changes its text. An
+	// explicit `{" "}` renders the same under both.
+	compressHTML: true,
 	vite: {
 		plugins: [tailwindcss()],
+		// Astro 7 pre-bundles whatever any file under src/ imports, tests included. A
+		// test's Node-only dependency (execa) then stops `astro dev` from starting. Set
+		// per environment: the adapter does not forward a top-level `entries`.
+		environments: { ssr: { optimizeDeps: { entries: ["!src/**/*.test.ts"] } } },
 		// Emits .js.map alongside the Worker bundle. wrangler.jsonc sets
 		// upload_source_maps so production stack traces resolve to source.
 		build: { sourcemap: true },

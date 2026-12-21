@@ -22,5 +22,5 @@
 - [Drizzle Error Unwrapping](.claude/rules/db/drizzle-errors.md): Drizzle wraps every pg error in `DrizzleQueryError`, so constraint details live on `error.cause`, never on `error.message`.
 
 ### frontend
-- [Astro](.claude/rules/frontend/astro.md): Pages, layouts, components, Server vs client, Loading on demand, Cloudflare request context, Data fetching, Content collections (when adding markdown)
+- [Astro](.claude/rules/frontend/astro.md): Pages, layouts, components, Markup, Tests under `src/`, Server vs client, Loading on demand, Cloudflare request context, Data fetching, Content collections (when adding markdown)
 - [Tailwind CSS v4](.claude/rules/frontend/tailwind-v4.md): Setup in this template, Customizing the theme, Custom utilities, Variants & states, Don't

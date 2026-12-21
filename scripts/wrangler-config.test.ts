@@ -65,6 +65,17 @@ describe("source maps", () => {
 	});
 });
 
+/** Both defaults changed in Astro 7 (issue #30), and no other check notices either. */
+describe("Astro 7 defaults", () => {
+	it("keeps tests out of the dev dependency scan, so `astro dev` starts", () => {
+		expect(astroConfigSource).toMatch(/entries:\s*\["!src\/\*\*\/\*\.test\.ts"\]/);
+	});
+
+	it("keeps a line break between inline elements a space", () => {
+		expect(astroConfigSource).toMatch(/compressHTML:\s*true/);
+	});
+});
+
 describe("image service", () => {
 	it("is pinned to build-time compilation rather than left to the adapter", () => {
 		expect(astroConfigSource).toMatch(/imageService:\s*\{[^}]*build:\s*"compile"/);

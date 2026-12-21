@@ -6,6 +6,16 @@
 - Layouts in `src/layouts/`. Wrap children with `<slot />`. Re-use across pages.
 - A reusable component gets its own folder under `src/` once a second page needs it; there is no `src/components/` waiting for them.
 - Path alias `@/*` resolves to `src/*`.
+- `src/fetch.ts` is reserved, like `src/middleware.ts`: Astro loads it as its advanced-routing entry. Name a fetch helper something else.
+
+## Markup
+
+- The compiler does not repair HTML: an unclosed tag fails the build, and invalid nesting (a `<div>` inside a `<p>`) is emitted as written.
+- A line break between inline elements is a space, as in HTML. `astro.config.mjs` sets `compressHTML: true` for this; Astro's own default (`"jsx"`) drops it, so `<a>one</a>` and `<a>two</a>` on consecutive lines would render as `onetwo`. Examples written for the default use `{" "}`, which works here too.
+
+## Tests under `src/`
+
+`astro dev` pre-bundles what every file under `src/` imports. `astro.config.mjs` keeps `*.test.ts` out of that scan, since a Node-only import in a test stops the dev server from starting. A test helper under any other name is still scanned, so keep Node-only imports out of it.
 
 ## Server vs client
 
@@ -21,7 +31,7 @@
 
 ## Cloudflare request context
 
-Bindings come from `env` (see "Cloudflare runtime" in `AGENTS.md`). Every `Astro.locals.runtime.*` getter throws in v6; per request use `Astro.request.cf` (CF metadata), the global `caches`, and `Astro.locals.cfContext` (ExecutionContext, for `waitUntil`).
+Bindings come from `env` (see "Cloudflare runtime" in `AGENTS.md`). Every `Astro.locals.runtime.*` getter throws (removed in Astro 6); per request use `Astro.request.cf` (CF metadata), the global `caches`, and `Astro.locals.cfContext` (ExecutionContext, for `waitUntil`).
 
 ## Data fetching
 
@@ -31,8 +41,9 @@ Bindings come from `env` (see "Cloudflare runtime" in `AGENTS.md`). Every `Astro
 
 ## Content collections (when adding markdown)
 
-- Define collections in `src/content.config.ts`, not `src/content/config.ts`: Astro 6 rejects the legacy path with `LegacyContentConfigError`.
+- Define collections in `src/content.config.ts`, not `src/content/config.ts`: Astro rejects the legacy path with `LegacyContentConfigError`.
 - Every collection needs a `loader` (`glob` / `file` from `astro/loaders`). Import `z` from `astro/zod` (`astro:schema` is deprecated).
+- Markdown is processed by Sätteri, not remark/rehype. To use remark or rehype plugins, install `@astrojs/markdown-remark` and set `markdown.processor` ([guide](https://docs.astro.build/en/guides/upgrade-to/v7/)).
 - Read with `getCollection()` / `getEntry()`. Types are generated into `.astro/types.d.ts`, which `tsconfig.json` already includes.
 
 ```ts

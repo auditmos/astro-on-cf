@@ -129,7 +129,7 @@ import { env } from "cloudflare:workers";
 export const GET: APIRoute = () => Response.json({ env: env.CLOUDFLARE_ENV });
 ```
 
-In Astro v6 + `@astrojs/cloudflare` v13 the `Astro.locals.runtime` proxy is gone — `import { env } from "cloudflare:workers"` is the only supported path for bindings and vars.
+The `Astro.locals.runtime` proxy was removed in Astro 6 — `import { env } from "cloudflare:workers"` is the only supported path for bindings and vars.
 
 ### Secrets & environments
 

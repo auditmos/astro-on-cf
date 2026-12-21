@@ -6,7 +6,7 @@ Astro (SSR) on Cloudflare Workers, with Tailwind v4 and an optional Drizzle + Ne
 
 | Layer | Technology |
 |-------|-----------|
-| Framework | Astro 6 (`output: "server"`) |
+| Framework | Astro 7 (`output: "server"`) |
 | Adapter | `@astrojs/cloudflare` |
 | Runtime | Cloudflare Workers (`nodejs_compat`) |
 | Styling | Tailwind CSS v4 (`@tailwindcss/vite`) |
@@ -82,7 +82,7 @@ Topic rules live in `.claude/rules/` and load in every session, except those wit
 
 ## Cloudflare runtime
 
-Access bindings through `import { env } from "cloudflare:workers"` — this is the only supported pattern in Astro v6 + `@astrojs/cloudflare` v13 (the old `Astro.locals.runtime.env` was removed). `env` is typed against `worker-configuration.d.ts`. After editing `wrangler.jsonc` bindings, run `pnpm cf-typegen`. Custom domains, HTTPS and redirect loops: `.claude/rules/cloudflare-deployment.md`.
+Access bindings through `import { env } from "cloudflare:workers"` — this is the only supported pattern (`Astro.locals.runtime.env` was removed in Astro 6 and throws). `env` is typed against `worker-configuration.d.ts`. After editing `wrangler.jsonc` bindings, run `pnpm cf-typegen`. Custom domains, HTTPS and redirect loops: `.claude/rules/cloudflare-deployment.md`.
 
 `wrangler.jsonc` ships with three env blocks (`dev`, `staging`, `production`) — each gets its own Worker name. Deploy with `pnpm deploy:staging` / `pnpm deploy:production`. There is no environment-less deploy script: an unqualified deploy publishes to the top-level Worker that no `env` block owns, and `scripts/deploy-scripts.test.ts` fails if one is added back. Deploys are manual by design — CI gates the build but never ships.
 
