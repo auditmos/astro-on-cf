@@ -1,3 +1,10 @@
+## [3.2.1](https://github.com/auditmos/astro-on-cf/compare/v3.2.0...v3.2.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **init-project:** refuse the template's own name ([#46](https://github.com/auditmos/astro-on-cf/issues/46)) ([bfee703](https://github.com/auditmos/astro-on-cf/commit/bfee703e6d68531ebc53c5fce38bc1b0cd8ac0d7))
+
 # [3.2.0](https://github.com/auditmos/astro-on-cf/compare/v3.1.0...v3.2.0) (2026-12-22)
 
 
