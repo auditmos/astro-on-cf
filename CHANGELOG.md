@@ -1,3 +1,10 @@
+# [3.2.0](https://github.com/auditmos/astro-on-cf/compare/v3.1.0...v3.2.0) (2026-12-22)
+
+
+### Features
+
+* **dev:** opt-in dev:portless, with the port read from PORT ([#43](https://github.com/auditmos/astro-on-cf/issues/43)) ([7d28ebf](https://github.com/auditmos/astro-on-cf/commit/7d28ebf1fc0a26aaff84dda6c28fc9625ad79acc))
+
 # [3.1.0](https://github.com/auditmos/astro-on-cf/compare/v3.0.0...v3.1.0) (2026-12-21)
 
 
