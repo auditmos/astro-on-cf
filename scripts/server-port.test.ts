@@ -104,6 +104,17 @@ describe.each(["README.md", "AGENTS.md"])("%s", (file) => {
 		["that an agent's server runs in the background", "in the background"],
 		["how to stop that server", "pnpm exec astro dev stop"],
 		["what a second `pnpm dev` does", "reports it instead of starting another"],
+		["which holder ends `pnpm dev`", "`pnpm dev` exits when the port is held on `::1`"],
+		["that `pnpm dev` never moves", "never moves to another port"],
+		[
+			"which holders `pnpm dev` shares a port with",
+			"held only on `127.0.0.1`, `0.0.0.0` or `::`, `pnpm dev` shares the port number",
+		],
+		["who answers on a shared port", "`http://127.0.0.1:<port>` reaches the other program"],
+		["that `pnpm preview` starts anyway", "`pnpm preview` does not fail on a taken port"],
+		["where `pnpm preview` ends up", "shares it or starts on the next one"],
+		["that `pnpm preview` can misreport", "the address it prints can be wrong"],
+		["how to see who holds a port", "`lsof -nP -iTCP:<port> -sTCP:LISTEN`"],
 	])("documents %s", (_label, text) => {
 		expect(doc).toContain(text);
 	});

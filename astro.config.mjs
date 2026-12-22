@@ -39,8 +39,11 @@ export default defineConfig({
 	// explicit `{" "}` renders the same under both.
 	compressHTML: true,
 	vite: {
-		// A taken port ends `pnpm dev`. On the next free one, the documented URL and
-		// portless's would both lead to whatever holds the port that was asked for.
+		// `pnpm dev` exits when its port is held on `::1`, the address it listens on. On
+		// the next free port, the documented URL and portless's would both lead to
+		// whatever holds the port that was asked for. A holder on another address only
+		// shares the number (AGENTS.md, "Local URLs"). This setting does not reach
+		// `pnpm preview`: the adapter starts its Vite without this file.
 		server: { strictPort: true },
 		plugins: [
 			tailwindcss(),

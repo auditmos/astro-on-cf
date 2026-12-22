@@ -81,7 +81,14 @@ If `--with-db` was passed during `init-project`, you also get `db:generate:{dev,
 
 ## Local URLs
 
-`PORT` sets the port of `pnpm dev` (default 3000) and `pnpm preview` (default 4321), through `scripts/server-port.ts`. Keep `--port` out of the `dev` script. A taken port ends `pnpm dev`; it never moves to the next one.
+`PORT` sets the port of `pnpm dev` (default 3000) and `pnpm preview` (default 4321), through `scripts/server-port.ts`. Keep `--port` out of the `dev` script.
+
+When another program holds the port, the address it listens on decides:
+
+- `pnpm dev` exits when the port is held on `::1`, and never moves to another port
+- When the port is held only on `127.0.0.1`, `0.0.0.0` or `::`, `pnpm dev` shares the port number: `http://127.0.0.1:<port>` reaches the other program, Astro answers on `http://[::1]:<port>`
+- `pnpm preview` does not fail on a taken port: it shares it or starts on the next one, and the address it prints can be wrong
+- `lsof -nP -iTCP:<port> -sTCP:LISTEN` shows who holds a port
 
 `pnpm dev:portless` (opt-in, [portless](https://portless.sh)) serves the app at `https://<name>.localhost`, where `<name>` is the `package.json` name. A linked git worktree gets `https://<branch>.<name>.localhost`, with the part of the branch after its last `/`.
 
