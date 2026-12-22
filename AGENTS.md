@@ -49,7 +49,8 @@ one; there is no empty directory waiting for them. Same for domain modules — a
 ## Commands
 
 ```bash
-pnpm dev                  # dev server on http://localhost:3000
+pnpm dev                  # dev server on http://localhost:3000, or on PORT
+pnpm dev:portless         # the same at https://<name>.localhost (see "Local URLs")
 pnpm build                # optimised build of the dev environment, to .cloudflare/output
 pnpm perf:report          # report build output size for client JS and CSS
 pnpm preview              # preview the last build locally
@@ -77,6 +78,18 @@ pnpm release              # semantic-release (CI only)
 ```
 
 If `--with-db` was passed during `init-project`, you also get `db:generate:{dev,staging,production}`, `db:migrate:*`, `db:pull:*`, `db:studio`, and `db:seed:*` — all wired through `dotenvx run -f .dev.vars{,.staging,.production}`.
+
+## Local URLs
+
+`PORT` sets the port of `pnpm dev` (default 3000) and `pnpm preview` (default 4321), through `scripts/server-port.ts`. Keep `--port` out of the `dev` script. A taken port ends `pnpm dev`; it never moves to the next one.
+
+`pnpm dev:portless` (opt-in, [portless](https://portless.sh)) serves the app at `https://<name>.localhost`, where `<name>` is the `package.json` name. A linked git worktree gets `https://<branch>.<name>.localhost`, with the part of the branch after its last `/`.
+
+- The first run asks for `sudo` (port 443) and adds a local certificate authority to the system trust store, so leave it to a person
+- `PORTLESS=0 pnpm dev:portless` bypasses portless and runs plain `pnpm dev`
+- `pnpm exec portless clean` undoes the setup: portless's state and its trusted certificate, for every project on the machine
+
+Under an AI agent `astro dev` runs in the background: the command returns and the server stays. Stop it with `pnpm exec astro dev stop`. While it runs, a second `pnpm dev` in the same checkout reports it instead of starting another.
 
 ## Architecture
 

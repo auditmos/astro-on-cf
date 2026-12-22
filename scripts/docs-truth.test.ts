@@ -171,7 +171,7 @@ describe("README Worker configuration", () => {
  * `deploy` here would re-admit the original bug — so every entry must be a
  * command whose built-in behaviour is exactly what the doc means.
  */
-const DOCUMENTED_BUILT_INS = ["install"];
+const DOCUMENTED_BUILT_INS = ["install", "exec"];
 
 /**
  * A command is only a claim where it is presented as one: a fenced block or
