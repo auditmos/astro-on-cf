@@ -13,6 +13,7 @@ import {
 	cpSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	symlinkSync,
@@ -122,6 +123,44 @@ function biomeFormat(text: string): string {
 function entriesOf(knip: string): unknown {
 	return (JSON.parse(stripJsonc(knip)) as { entry: unknown }).entry;
 }
+
+/**
+ * Every file below `dir` with its content. Not readdir's `recursive`, which follows
+ * the link to node_modules; a Dirent for a link is neither a file nor a directory.
+ */
+function filesBelow(dir: string): Record<string, string> {
+	const files: Record<string, string> = {};
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const path = join(dir, entry.name);
+		if (entry.isDirectory()) Object.assign(files, filesBelow(path));
+		else if (entry.isFile()) files[path] = readFileSync(path, "utf8");
+	}
+	return files;
+}
+
+describe("init-project refuses a name", { timeout: 30_000 }, () => {
+	const TEMPLATE_NAME = /"astro-on-cf" is the template's own name.*another/;
+	const KEBAB_CASE = /Must be kebab-case/;
+
+	it.each([
+		["the template's own, with --with-db", ["--with-db"], "astro-on-cf", TEMPLATE_NAME],
+		["the template's own, without --with-db", [], "astro-on-cf", TEMPLATE_NAME],
+		["not in kebab-case, with --with-db", ["--with-db"], "MyApp", KEBAB_CASE],
+		["not in kebab-case, without --with-db", [], "MyApp", KEBAB_CASE],
+	])("%s: asks nothing more and touches no file", async (_, args, name, message) => {
+		// Files the env step would copy, so a run that got that far shows.
+		writeFileSync(join(sandbox, ".env.example"), "A=1\n");
+		writeFileSync(join(sandbox, ".dev.vars.example"), "B=1\n");
+		const before = filesBelow(sandbox);
+
+		const run = await initProject(args, [name]);
+
+		expect(run.status).toBe(1);
+		expect(run.stderr).toMatch(message);
+		expect(run.stdout).toBe("Project name (kebab-case): ");
+		expect(filesBelow(sandbox)).toEqual(before);
+	});
+});
 
 describe("init-project --with-db", { timeout: 30_000 }, () => {
 	it("adds the data layer's entries to knip.jsonc", async () => {

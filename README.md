@@ -37,7 +37,15 @@ pnpm cf-typegen
 pnpm dev
 ```
 
-The app runs on http://localhost:3000. If something else holds that port, `pnpm dev` fails; pick another with `PORT=3111 pnpm dev`.
+The app runs on http://localhost:3000. Pick another port with `PORT=3111 pnpm dev`.
+
+What happens when another program holds the port depends on the address it listens on:
+
+- `pnpm dev` exits when the port is held on `::1`. It never moves to another port.
+- When the port is held only on `127.0.0.1`, `0.0.0.0` or `::`, `pnpm dev` shares the port number: `http://127.0.0.1:<port>` reaches the other program, and the app answers on `http://[::1]:<port>`.
+- `pnpm preview` does not fail on a taken port. It shares it or starts on the next one, and the address it prints can be wrong.
+
+To see who holds a port, run `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
 
 ### Named local URLs
 

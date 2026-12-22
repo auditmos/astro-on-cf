@@ -23,6 +23,7 @@ import {
 	DB_SECRETS,
 	DB_SOURCE_FILES,
 	isValidProjectName,
+	ORIGINAL_WORKER_NAME,
 	RENAME_TARGETS,
 	symbolFor,
 } from "./init-project-lib";
@@ -350,6 +351,10 @@ async function main(): Promise<void> {
 	const name = await prompt("Project name (kebab-case): ");
 	if (!isValidProjectName(name)) {
 		console.error("✗ Invalid name. Must be kebab-case (e.g. my-app).");
+		process.exit(1);
+	}
+	if (name === ORIGINAL_WORKER_NAME) {
+		console.error(`✗ "${name}" is the template's own name. Pick another (e.g. my-app).`);
 		process.exit(1);
 	}
 
