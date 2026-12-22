@@ -3,10 +3,12 @@ import cloudflare from "@astrojs/cloudflare";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 import { localSecretWarnings } from "./scripts/local-secrets.ts";
+import { serverPort } from "./scripts/server-port.ts";
 
 // https://astro.build/config
 export default defineConfig({
 	output: "server",
+	server: ({ command }) => ({ port: serverPort(command, process.env.PORT) }),
 	// The origin canonical URLs, the sitemap and robots.txt resolve against. Read
 	// from the environment because the value is per-clone and per-environment, and
 	// baked at build time — `SITE_URL=https://staging.example.com pnpm deploy:staging`
@@ -37,6 +39,9 @@ export default defineConfig({
 	// explicit `{" "}` renders the same under both.
 	compressHTML: true,
 	vite: {
+		// A taken port ends `pnpm dev`. On the next free one, the documented URL and
+		// portless's would both lead to whatever holds the port that was asked for.
+		server: { strictPort: true },
 		plugins: [
 			tailwindcss(),
 			{
