@@ -2,7 +2,7 @@
 
 A biome hook rewrites unused symbols after every edit, so add each new symbol in the same Edit as its first use.
 
-After every Edit/Write to a non-`.astro` file, the PostToolUse hook in `.claude/settings.json` runs `biome check --write --unsafe --skip=correctness/noUnusedImports` on that file. Whatever is unused *between* two edits gets "fixed":
+After every Edit/Write to a non-`.astro` file, the PostToolUse hook in `.claude/settings.json` runs `biome check --write --unsafe --no-errors-on-unmatched --skip=correctness/noUnusedImports` on that file. Whatever is unused *between* two edits gets "fixed":
 
 - an unused function, variable or parameter is renamed with a `_` prefix (`helper` → `_helper`); the next Edit that uses the real name then points at nothing
 - an unused import is kept, but `pnpm lint` fails on it (`noUnusedImports` is an error)
