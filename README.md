@@ -37,16 +37,30 @@ pnpm cf-typegen
 pnpm dev
 ```
 
-The app runs on http://localhost:3000.
+The app runs on http://localhost:3000. If something else holds that port, `pnpm dev` fails; pick another with `PORT=3111 pnpm dev`.
+
+### Named local URLs
+
+`pnpm dev:portless` serves the app at `https://<name>.localhost` through [portless](https://portless.sh), so several projects can run at once without sharing a port. `<name>` is the `package.json` name, which `pnpm run init-project` sets. A linked git worktree gets its own URL, `https://<branch>.<name>.localhost`; for a branch such as `feat/fix-ui`, only the part after the last `/` is used.
+
+It is opt-in because the first run changes your machine: it asks for `sudo` to listen on port 443, and adds a local certificate authority to the system trust store.
+
+- **Bypass it:** `PORTLESS=0 pnpm dev:portless` runs plain `pnpm dev`.
+- **Undo it:** `pnpm exec portless clean` removes portless's state and its trusted certificate, for every project on the machine.
+
+### Under an AI agent
+
+When an AI agent runs `astro dev`, the server starts in the background and stays up after the command returns. Stop it with `pnpm exec astro dev stop`. While it runs, a second `pnpm dev` in the same checkout reports it instead of starting another.
 
 ## Scripts
 
 | Script | Purpose |
 |--------|---------|
-| `pnpm dev` | Dev server on port 3000 (Astro + Vite) |
+| `pnpm dev` | Dev server on port 3000, or on `PORT` (Astro + Vite) |
+| `pnpm dev:portless` | The same at a [named local URL](#named-local-urls) |
 | `pnpm build` | Optimised build of the dev environment, to `.cloudflare/output` |
 | `pnpm perf:report` | Report raw and Brotli sizes of built client JS and CSS after `pnpm build` |
-| `pnpm preview` | Preview the last build locally |
+| `pnpm preview` | Preview the last build locally, on port 4321 or `PORT` |
 | `pnpm deploy:dev` / `pnpm deploy:staging` / `pnpm deploy:production` | Build and deploy to the named Cloudflare environment |
 | `pnpm cf-typegen` | Generate `Env` types from `cloudflare.config.ts` |
 | `pnpm cf <command>` | Cloudflare's CLI: sign in, secrets, logs, resources |

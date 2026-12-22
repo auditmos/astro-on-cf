@@ -89,3 +89,27 @@ describe("serverPort", () => {
 		expect(serverPort("dev", port)).toBe(expected);
 	});
 });
+
+describe.each(["README.md", "AGENTS.md"])("%s", (file) => {
+	const doc = readFileSync(resolve(ROOT, file), "utf8");
+
+	it.each([
+		["the command", "pnpm dev:portless"],
+		["the URL", "https://<name>.localhost"],
+		["the worktree URL", "https://<branch>.<name>.localhost"],
+		["the first run's sudo prompt", "`sudo`"],
+		["the first run's certificate", "certificate authority"],
+		["the bypass", "PORTLESS=0"],
+		["the undo", "pnpm exec portless clean"],
+		["that an agent's server runs in the background", "in the background"],
+		["how to stop that server", "pnpm exec astro dev stop"],
+		["what a second `pnpm dev` does", "reports it instead of starting another"],
+	])("documents %s", (_label, text) => {
+		expect(doc).toContain(text);
+	});
+
+	it("names no project in a .localhost URL, since a clone has a name of its own", () => {
+		const hosts = [...doc.matchAll(/([^\s/`]+)\.localhost/g)].map((match) => match[1]);
+		expect(new Set(hosts)).toEqual(new Set(["<name>", "<branch>.<name>"]));
+	});
+});
