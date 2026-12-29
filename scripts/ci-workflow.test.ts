@@ -107,22 +107,62 @@ describe("release workflow", () => {
 	});
 });
 
+// The weekly job checks nothing itself. A check that failed there ended the job
+// before the pull request existed, so the bump reached nobody. The pull request
+// always opens, and CI runs on its branch, where a failure is a red check on a
+// diff. The same job runs in all four templates.
 describe("deps-update workflow", () => {
 	const deps = readWorkflow("deps-update.yml");
+	const raw = readFileSync(resolve(WORKFLOW_DIR, "deps-update.yml"), "utf8");
+	const all = steps(deps);
+	const open = all.findIndex((step) => step.uses?.startsWith("peter-evans/create-pull-request"));
+	const indexOfRun = (fragment: string): number =>
+		all.findIndex((step) => step.run?.includes(fragment));
 
-	it.each(REQUIRED_CHECKS)("validates the bump with the %s", (_label, command) => {
-		expect(runsCommand(deps, command)).toBe(true);
+	it("bumps, resolves the lockfile, then syncs what follows the bumped packages", () => {
+		expect(runCommands(deps).slice(0, 4)).toEqual([
+			"pnpm install --frozen-lockfile",
+			"pnpm run deps:update",
+			"pnpm install --no-frozen-lockfile",
+			"pnpm run --if-present deps:sync",
+		]);
+		expect(open).toBeGreaterThan(indexOfRun("deps:sync"));
 	});
 
-	it("opens its pull request with a token that can trigger CI", () => {
-		// GitHub deliberately suppresses workflow runs for events raised by the
-		// default GITHUB_TOKEN, so a bot PR authenticated with it alone shows no
-		// checks. A PAT falls back to GITHUB_TOKEN when unset, keeping the
-		// workflow functional on a fresh clone that has not created one.
-		const openPr = steps(deps).find((step) =>
-			step.uses?.startsWith("peter-evans/create-pull-request"),
-		);
-		expect(String(openPr?.with?.token)).toMatch(/secrets\.DEPS_UPDATE_TOKEN/);
+	it.each(REQUIRED_CHECKS)(
+		"leaves the %s to CI, so a failure cannot stop the pull request",
+		(_label, command) => {
+			expect(all.slice(0, open).map((step) => step.run ?? "")).not.toContain(command);
+		},
+	);
+
+	it("opens the pull request as github-actions[bot], so CODEOWNERS requests the review", () => {
+		// A personal token would make its owner the author, and GitHub requests
+		// no review from the author: that request is the email.
+		expect(String(all[open]?.with?.token)).toMatch(/^\$\{\{ secrets\.GITHUB_TOKEN \}\}$/);
+		expect(raw).not.toMatch(/secrets\.(?!GITHUB_TOKEN\b)\w+/);
+		expect(readFileSync(resolve(WORKFLOW_DIR, "..", "CODEOWNERS"), "utf8")).toMatch(/^\*\s+@\S+/m);
+	});
+
+	it("starts CI on its branch once the pull request is open", () => {
+		// GitHub parks the `pull_request` run of a GITHUB_TOKEN pull request
+		// until someone approves it. A dispatched run needs no approval.
+		expect(indexOfRun("gh workflow run ci.yml --ref chore/deps-update")).toBeGreaterThan(open);
+		expect((deps as { permissions?: Record<string, string> }).permissions?.actions).toBe("write");
+		expect(readWorkflow("ci.yml").on).toHaveProperty("workflow_dispatch");
+	});
+
+	it("comments on a pull request it updated, so the owner hears of it again", () => {
+		const comment = all[indexOfRun("gh pr comment")] as (Step & { if?: string }) | undefined;
+		expect(comment?.if).toBe("steps.pr.outputs.pull-request-operation == 'updated'");
+	});
+
+	it("is scheduled weekly, off the top of the hour", () => {
+		// GitHub delays scheduled runs the most at minute 0.
+		const schedule = deps.on?.schedule as { cron?: string }[] | undefined;
+		const [minute, , , , weekday] = String(schedule?.[0]?.cron).split(" ");
+		expect(minute).not.toBe("0");
+		expect(weekday).toBe("1");
 	});
 
 	it("does not install git hooks into the runner", () => {
