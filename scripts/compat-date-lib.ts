@@ -1,68 +1,62 @@
 /**
- * Pure half of the weekly `compatibilityDate` bump.
+ * Decides the weekly `compatibilityDate` bump. compat-date.ts does the I/O.
  *
- * The job used to bump straight to today. From 2026-10-19 it failed every week:
- * the adapter's transitive `@cloudflare/vite-plugin` ran workerd 1.20260708, which
- * refuses any date past its own, and `astro check` starts that runtime. taze moves
- * direct dependencies only, so nothing ever refreshed it.
+ * The same file in all four templates (tstack-on-cf, hono-on-cf, saas-on-cf,
+ * astro-on-cf): change one, change the others.
  *
- * So the target is the earlier of today and the oldest installed workerd's
- * `compatibilityDate` — the date every runtime that builds, checks or serves this
- * Worker accepts. When no runtime reaches past the current date, the plan says so
- * instead of failing: the fix then is a runtime refresh, not a date.
- *
- * `compat-date.ts` does the I/O; nothing here touches the filesystem or a process.
+ * workerd refuses to start on a date past its own, so the target is the earlier
+ * of today and the newest date the oldest installed workerd supports. A
+ * repository with several Workers moves them together, to one date.
  */
 
-/** Raised when an input is not the shape this module can reason about. */
+/** An input this module cannot reason about. The script exits on it. */
 export class CompatDateError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "CompatDateError";
-	}
+	override name = "CompatDateError";
 }
 
-export interface WorkerdPackage {
-	readonly version: string;
-	readonly path: string;
+interface WorkerdPackage {
+	version: string;
+	path: string;
 }
 
 export interface Runtime {
-	readonly version: string;
+	version: string;
 	/** What the workerd package exports as `compatibilityDate`. */
-	readonly compatibilityDate: string;
+	compatibilityDate: string;
 }
 
-export interface PlanInput {
-	readonly current: string;
-	readonly today: string;
-	readonly runtimes: readonly Runtime[];
-	readonly staleThresholdDays: number;
+interface PlanInput {
+	/** The date of every cloudflare.config.ts in the repository. */
+	dates: readonly string[];
+	today: string;
+	runtimes: readonly Runtime[];
+	staleThresholdDays: number;
 }
 
 export type CompatDatePlan =
-	| { readonly kind: "fresh"; readonly current: string; readonly ageDays: number }
+	| { kind: "fresh"; current: string; ageDays: number }
 	| {
-			readonly kind: "bump";
-			readonly current: string;
-			readonly target: string;
-			readonly ageDays: number;
+			kind: "bump";
+			current: string;
+			target: string;
+			ageDays: number;
 			/** `today`, or the workerd that capped the target. */
-			readonly limitedBy: string;
-			/** The capped target is itself past the threshold: the runtime needs a refresh. */
-			readonly stillStale: boolean;
+			limitedBy: string;
+			/** The capped target is itself past the threshold: the runtime needs an update. */
+			stillStale: boolean;
 	  }
 	| {
-			readonly kind: "blocked";
-			readonly current: string;
-			readonly ageDays: number;
-			readonly newestSupported: string;
-			readonly limitedBy: string;
+			kind: "blocked";
+			current: string;
+			ageDays: number;
+			newestSupported: string;
+			limitedBy: string;
 	  };
 
 const DAY_MS = 86_400_000;
+const DATE_LITERAL = /^(\s*compatibilityDate:\s*)"([^"]*)"/gm;
 
-/** Epoch ms of a `YYYY-MM-DD` that names a real calendar day, else a `CompatDateError`. */
+/** Epoch ms of a `YYYY-MM-DD` that names a real calendar day; throws on anything else. */
 function dayOf(date: string, what: string): number {
 	const ms = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : Number.NaN;
 	// Date.parse rolls 2026-02-30 over to March; the round trip catches it.
@@ -72,111 +66,107 @@ function dayOf(date: string, what: string): number {
 	return ms;
 }
 
-/** The one `compatibilityDate` literal of a cloudflare.config.ts source. */
-export function readCompatibilityDate(configSource: string): string {
-	const dates = [...configSource.matchAll(/^\s*compatibilityDate:\s*"([^"]*)"/gm)];
-	const date = dates[0]?.[1];
-	// The weekly job rewrites every match, so two would be moved together unread.
+/** The one `compatibilityDate` literal in `source`; `file` names it in an error. */
+export function readCompatibilityDate(source: string, file: string): string {
+	const dates = [...source.matchAll(DATE_LITERAL)].map((match) => match[2]);
+	const [date] = dates;
+	// The bump rewrites every match, so two would be moved together unread.
 	if (date === undefined || dates.length > 1) {
 		throw new CompatDateError(
-			`cloudflare.config.ts has ${dates.length} compatibilityDate string literals, expected 1`,
+			`${file} has ${dates.length} compatibilityDate string literals, expected 1`,
 		);
 	}
-	dayOf(date, "compatibilityDate");
+	dayOf(date, `compatibilityDate in ${file}`);
 	return date;
 }
 
-function collectWorkerd(node: unknown, found: Map<string, WorkerdPackage>): void {
-	if (Array.isArray(node)) {
-		for (const child of node) collectWorkerd(child, found);
-		return;
-	}
-	if (typeof node !== "object" || node === null) return;
+/** `source` with its one `compatibilityDate` literal set to `target`. */
+export function replaceCompatibilityDate(source: string, target: string, file: string): string {
+	readCompatibilityDate(source, file);
+	return source.replace(DATE_LITERAL, `$1"${target}"`);
+}
 
+function collectWorkerd(node: unknown, found: Map<string, WorkerdPackage>): void {
+	if (typeof node !== "object" || node === null) return;
 	for (const [key, value] of Object.entries(node)) {
-		if (
-			key === "workerd" &&
-			typeof value === "object" &&
-			value !== null &&
-			"version" in value &&
-			"path" in value &&
-			typeof value.version === "string" &&
-			typeof value.path === "string"
-		) {
+		if (key === "workerd" && typeof value?.version === "string" && typeof value.path === "string") {
 			found.set(value.path, { version: value.version, path: value.path });
 		}
 		collectWorkerd(value, found);
 	}
 }
 
-/**
- * Every workerd install in `pnpm ls workerd --depth 99 --json`, once each.
- *
- * An empty result throws: a tree without workerd would leave the plan with no
- * runtime to cap the date by, and "found none" must not read as "no limit".
- */
+/** Every workerd in the output of `pnpm ls workerd -r --depth 99 --json`, once each. */
 export function workerdPackages(pnpmLsJson: string): WorkerdPackage[] {
 	let tree: unknown;
 	try {
 		tree = JSON.parse(pnpmLsJson);
 	} catch {
-		throw new CompatDateError(
-			`pnpm ls printed no JSON. First 200 characters: ${pnpmLsJson.slice(0, 200) || "(empty)"}`,
-		);
+		throw new CompatDateError(`pnpm ls printed no JSON: ${pnpmLsJson.slice(0, 200) || "(empty)"}`);
 	}
 
 	const found = new Map<string, WorkerdPackage>();
 	collectWorkerd(tree, found);
+	// "Found none" must not read as "no limit".
 	if (found.size === 0) {
 		throw new CompatDateError("pnpm ls found no workerd in the dependency tree");
 	}
-	return [...found.values()].sort((left, right) => left.version.localeCompare(right.version));
+	return [...found.values()].sort((a, b) => a.version.localeCompare(b.version));
 }
 
-/** Whether to bump `compatibilityDate`, and to what. */
+/**
+ * Whether to bump `compatibilityDate`, and to what.
+ *
+ * The oldest of `dates` decides: it is the plan's `current`, and a bump brings
+ * every date behind the target up to it.
+ */
 export function planCompatibilityDate(input: PlanInput): CompatDatePlan {
-	const { current, today, runtimes, staleThresholdDays } = input;
-	// NaN would compare false against every age and mark every date stale.
+	const { dates, today, runtimes, staleThresholdDays } = input;
+	// NaN compares false against every age, which would mark every date stale.
 	if (!Number.isInteger(staleThresholdDays) || staleThresholdDays < 0) {
 		throw new CompatDateError(
-			`stale threshold is not a whole number of days: ${staleThresholdDays}`,
+			`The stale threshold is not a whole number of days: ${staleThresholdDays}`,
 		);
 	}
-	const currentMs = dayOf(current, "compatibilityDate");
+	const [current] = dates
+		.map((date) => ({ date, ms: dayOf(date, "compatibilityDate") }))
+		.sort((a, b) => a.ms - b.ms);
+	if (!current) throw new CompatDateError("There is no compatibilityDate to plan for");
 	const todayMs = dayOf(today, "today");
-	const oldest = runtimes
+	const [oldest] = runtimes
 		.map((runtime) => ({
 			...runtime,
 			ms: dayOf(runtime.compatibilityDate, `workerd ${runtime.version} compatibilityDate`),
 		}))
-		.sort((left, right) => left.ms - right.ms)[0];
-	if (!oldest) {
-		throw new CompatDateError("no workerd runtime to cap the date by");
+		.sort((a, b) => a.ms - b.ms);
+	if (!oldest) throw new CompatDateError("There is no workerd to cap the date by");
+
+	const daysOld = (ms: number) => Math.round((todayMs - ms) / DAY_MS);
+	const ageDays = daysOld(current.ms);
+	if (ageDays <= staleThresholdDays) return { kind: "fresh", current: current.date, ageDays };
+
+	const newestSupported = oldest.compatibilityDate;
+	const limitedBy = `workerd ${oldest.version}`;
+	if (oldest.ms <= current.ms) {
+		return { kind: "blocked", current: current.date, ageDays, newestSupported, limitedBy };
 	}
-
-	const ageDays = Math.round((todayMs - currentMs) / DAY_MS);
-	if (ageDays <= staleThresholdDays) return { kind: "fresh", current, ageDays };
-
-	const runtimeLimit = `workerd ${oldest.version}`;
-	if (oldest.ms <= currentMs) {
+	if (oldest.ms >= todayMs) {
 		return {
-			kind: "blocked",
-			current,
+			kind: "bump",
+			current: current.date,
+			target: today,
 			ageDays,
-			newestSupported: oldest.compatibilityDate,
-			limitedBy: runtimeLimit,
+			limitedBy: "today",
+			stillStale: false,
 		};
 	}
-
-	if (oldest.ms >= todayMs) {
-		return { kind: "bump", current, target: today, ageDays, limitedBy: "today", stillStale: false };
-	}
+	const stillStale = daysOld(oldest.ms) > staleThresholdDays;
 	return {
 		kind: "bump",
-		current,
-		target: oldest.compatibilityDate,
+		current: current.date,
+		target: newestSupported,
 		ageDays,
-		limitedBy: runtimeLimit,
-		stillStale: Math.round((todayMs - oldest.ms) / DAY_MS) > staleThresholdDays,
+		limitedBy,
+		stillStale,
 	};
 }

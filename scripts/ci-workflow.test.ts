@@ -219,39 +219,11 @@ describe("majors-report workflow", () => {
 });
 
 /**
- * The compat-date workflow.
- *
- * It bumped straight to today and failed every week from 2026-10-19: the adapter's
- * workerd refused any date past its own. The target now comes from
- * `scripts/compat-date.ts`, which caps it at the oldest installed runtime — so the
- * plan has to run after the install, and every later step has to use its target.
+ * The compat-date workflow. What it runs, and in which order, is tested in
+ * scripts/compat-date.test.ts, a file all four templates share.
  */
 describe("compat-date workflow", () => {
-	const compat = readWorkflow("compat-date.yml");
-	const all = steps(compat);
-	const indexOfRun = (command: string) => all.findIndex((step) => step.run?.includes(command));
-
-	it.each(REQUIRED_CHECKS)("validates the bump with the %s", (_label, command) => {
-		expect(runsCommand(compat, command)).toBe(true);
-	});
-
-	it("plans after installing, since the cap reads the installed workerd runtimes", () => {
-		const install = indexOfRun("pnpm install");
-		expect(install).toBeGreaterThanOrEqual(0);
-		expect(indexOfRun("scripts/compat-date.ts")).toBeGreaterThan(install);
-	});
-
-	it("writes the planned target into cloudflare.config.ts", () => {
-		const bump = all.find((step) => step.run?.includes("cloudflare.config.ts"));
-		expect(String(bump?.env?.TARGET)).toContain("steps.plan.outputs.target");
-	});
-
-	it("never bumps straight to today", () => {
-		const source = readFileSync(resolve(WORKFLOW_DIR, "compat-date.yml"), "utf8");
-		expect(source).not.toMatch(/outputs\.today/);
-	});
-
 	it("does not install git hooks into the runner", () => {
-		expect(compat.env?.SKIP_SIMPLE_GIT_HOOKS).toBe("1");
+		expect(readWorkflow("compat-date.yml").env?.SKIP_SIMPLE_GIT_HOOKS).toBe("1");
 	});
 });

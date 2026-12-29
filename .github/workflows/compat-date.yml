@@ -1,11 +1,23 @@
-name: Compatibility date freshness
+name: Compat date
+
+# The same job in all four templates (tstack-on-cf, hono-on-cf, saas-on-cf,
+# astro-on-cf). Only the Node version source and the CI workflow's file name
+# differ: change one, change the others.
 
 on:
   schedule:
-    - cron: "0 7 * * 1" # Monday 07:00 UTC — one hour after deps-update
+    # The day after deps-update, so the runtime it bumped can move the date.
+    # Off the top of the hour, where GitHub delays scheduled runs the most.
+    - cron: "17 5 * * 2" # Tuesday 05:17 UTC
   workflow_dispatch:
+    inputs:
+      stale_threshold_days:
+        description: "Bump a date older than this many days (0: bring it up to date now)"
+        required: false
+        default: "60"
 
 permissions:
+  actions: write # start CI on the pull request's branch
   contents: write
   pull-requests: write
 
@@ -16,25 +28,20 @@ concurrency:
 env:
   # Future-proof: opt into Node 24 for JS actions before GH forces it (2026-06-02 default, 2026-09-16 hard cutoff)
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  # `pnpm install` runs `prepare` -> simple-git-hooks, which installs the pre-push
-  # hook into the CI runner, where it then fires on every automated push
-  # (create-pull-request, semantic-release) and can reject the push over checks
-  # CI has already run. Hooks are a local dev net; the explicit steps below are
-  # the CI contract, and they report per-step instead of failing inside a push.
+  # `prepare` installs the git hooks in the runner too. They are a local safety net
+  # and must not fire on an automated push.
   SKIP_SIMPLE_GIT_HOOKS: "1"
-  STALE_THRESHOLD_DAYS: "90"
+  STALE_THRESHOLD_DAYS: ${{ inputs.stale_threshold_days || '60' }}
 
 jobs:
   bump:
-    name: Bump compatibilityDate if stale
+    name: Bump compatibilityDate + open PR
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # Install comes before the plan: the target is capped at the oldest installed
-      # workerd, since a date past it fails `astro check` and the build.
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
 
@@ -47,78 +54,72 @@ jobs:
           node-version: "24"
           cache: pnpm
 
+      # On every run: the script caps the date at the newest one the oldest
+      # installed workerd supports, so it reads node_modules before it decides.
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # Sets bump, current, age_days and, when bumping, target and limited_by.
-      # A stale date no runtime can move past exits green with a warning.
-      - name: Plan compatibilityDate
+      # Sets the date of every cloudflare.config.ts, and nothing else: the Worker
+      # types are generated, never committed. It fails the run when the date is
+      # stale and no installed workerd supports a newer one. No test fails on the
+      # date's age, so that red run is what says a runtime needs an update.
+      - name: Bump compatibilityDate if stale
         id: plan
         run: pnpm exec tsx scripts/compat-date.ts
 
-      - name: Bump compatibilityDate in cloudflare.config.ts
-        if: steps.plan.outputs.bump == 'true'
-        env:
-          TARGET: ${{ steps.plan.outputs.target }}
-        run: |
-          set -euo pipefail
-          perl -i -pe 's/^(\s*compatibilityDate:\s*")\d{4}-\d{2}-\d{2}(")/${1}$ENV{TARGET}${2}/' cloudflare.config.ts
-          echo "::group::Diff"
-          git --no-pager diff cloudflare.config.ts
-          echo "::endgroup::"
-
-      - name: Regenerate Cloudflare types
-        if: steps.plan.outputs.bump == 'true'
-        run: pnpm run cf-typegen
-
-      - name: Lint
-        if: steps.plan.outputs.bump == 'true'
-        run: pnpm run lint:ci
-
-      - name: Type check
-        if: steps.plan.outputs.bump == 'true'
-        run: pnpm run types
-
-      - name: Test
-        if: steps.plan.outputs.bump == 'true'
-        run: pnpm run test
-
-      - name: Knip
-        if: steps.plan.outputs.bump == 'true'
-        run: pnpm run knip
-
-      - name: Build
-        if: steps.plan.outputs.bump == 'true'
-        run: pnpm run build
-
+      # No check runs in this job. One that failed would end it before the pull
+      # request exists, and the bump would reach nobody. CI runs on the pull
+      # request instead, where a failure is a red check on a diff to fix or close.
       - name: Open PR
+        id: pr
         if: steps.plan.outputs.bump == 'true'
         uses: peter-evans/create-pull-request@v8
         with:
+          # GITHUB_TOKEN on purpose. The author stays github-actions[bot], so
+          # CODEOWNERS requests a review from the owner, and that request is the
+          # email. A personal token would make its owner the author, whom GitHub
+          # never asks to review their own pull request.
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: chore/compat-date-bump
           delete-branch: true
-          commit-message: "chore(cloudflare): bump compatibilityDate to ${{ steps.plan.outputs.target }}"
-          title: "chore(cloudflare): bump compatibilityDate to ${{ steps.plan.outputs.target }}"
+          commit-message: "chore(cf): bump compatibilityDate to ${{ steps.plan.outputs.target }}"
+          title: "chore(cf): bump compatibilityDate to ${{ steps.plan.outputs.target }}"
           body: |
-            Automated bump: `compatibilityDate` was `${{ steps.plan.outputs.current }}`
-            (${{ steps.plan.outputs.age_days }} days old, > ${{ env.STALE_THRESHOLD_DAYS }}-day threshold).
+            Automated bump of `compatibilityDate` in every `cloudflare.config.ts`.
 
-            Updated to `${{ steps.plan.outputs.target }}`: the earlier of today and the
-            newest date every installed workerd runtime supports (limited by
-            ${{ steps.plan.outputs.limited_by }}).
+            - **From:** `${{ steps.plan.outputs.current }}` (${{ steps.plan.outputs.age_days }} days old, threshold ${{ env.STALE_THRESHOLD_DAYS }})
+            - **To:** `${{ steps.plan.outputs.target }}`
+            - **Limited by:** ${{ steps.plan.outputs.limited_by }} (the bump never goes past today or the oldest installed workerd)
 
-            Validated by this job before opening the PR:
-            - `pnpm cf-typegen`
-            - `pnpm lint:ci`
-            - `pnpm types`
-            - `pnpm test`
-            - `pnpm knip`
-            - `pnpm build`
+            Nothing was checked before this pull request opened. The job starts
+            the CI workflow on this branch, so the checks a human pull request
+            gets appear here: merge when they are green, and when one is red
+            fix it on this branch or close the pull request.
 
-            Reference: https://developers.cloudflare.com/workers/configuration/compatibility-dates/
+            The `pull_request` run GitHub lists as awaiting approval is the
+            same workflow. It needs no click.
 
-            Note: `secrets.GITHUB_TOKEN` does not trigger CI on PRs it
-            creates. Push an empty commit or click "Re-run all jobs" to
-            kick CI.
-          labels: enhancement
+            [Compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/)
+            lists the runtime behaviour that changes between the two dates.
+          labels: cloudflare, automated
+
+      # The `pull_request` run for a PR GITHUB_TOKEN created is parked in
+      # `action_required` until a human approves it. workflow_dispatch is an
+      # explicit exception to that gate, so request the run against the branch
+      # the PR was opened from and get the checks without the approval click.
+      - name: Run CI on the pull request branch
+        if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run ci.yml --ref chore/compat-date-bump
+
+      # A review is requested once, when the pull request opens. One left open
+      # is force-pushed the week after without a word, so say it moved.
+      - name: Say the open pull request moved
+        if: steps.pr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.pull-request-number }}
+        run: gh pr comment "$PR_NUMBER" --body "A newer compatibilityDate replaced the one here, and CI is running on it again."
