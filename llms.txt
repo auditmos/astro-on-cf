@@ -4,7 +4,7 @@
 
 ## Project
 
-- [Project overview](AGENTS.md): Stack, Project Structure, Commands, Local URLs, Architecture, Cloudflare runtime, Verification
+- [Project overview](AGENTS.md): This repository is a template, Stack, Project Structure, Commands, Local URLs, Architecture, Cloudflare runtime, Verification
 
 ## Rules
 
