@@ -38,7 +38,7 @@ export default defineConfig(({ mode }) => {
 		worker: {
 			name: `astro-on-cf-${environment}`,
 			entrypoint: "@astrojs/cloudflare/entrypoints/server",
-			compatibilityDate: "2026-11-17",
+			compatibilityDate: "2026-12-16",
 			compatibilityFlags: ["nodejs_compat"],
 			// Routing knobs, left at their defaults on purpose. They are spelled out so
 			// the current behaviour reads as a decision rather than an oversight.
