@@ -1,3 +1,10 @@
+## [3.2.2](https://github.com/auditmos/astro-on-cf/compare/v3.2.1...v3.2.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ci:** request a review on the weekly deps pull request ([1acd461](https://github.com/auditmos/astro-on-cf/commit/1acd4611622fd63972dd3d4b068316d8bd9388f8))
+
 ## [3.2.1](https://github.com/auditmos/astro-on-cf/compare/v3.2.0...v3.2.1) (2026-12-22)
 
 
