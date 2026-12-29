@@ -24,7 +24,12 @@ type Step = {
 	with?: Record<string, unknown>;
 	env?: Record<string, unknown>;
 };
-type Job = { steps?: Step[]; uses?: string; needs?: string | string[] };
+type Job = {
+	steps?: Step[];
+	uses?: string;
+	needs?: string | string[];
+	permissions?: Record<string, string>;
+};
 type Workflow = {
 	on?: Record<string, unknown>;
 	env?: Record<string, unknown>;
@@ -144,7 +149,7 @@ describe("release workflow", () => {
 // The weekly job checks nothing itself. A check that failed there ended the job
 // before the pull request existed, so the bump reached nobody. The pull request
 // always opens, and CI runs on its branch, where a failure is a red check on a
-// diff. The same job runs in all four templates.
+// diff. The same job runs in all five templates.
 describe("deps-update workflow", () => {
 	const deps = readWorkflow("deps-update.yml");
 	const raw = readFileSync(resolve(WORKFLOW_DIR, "deps-update.yml"), "utf8");
@@ -161,6 +166,17 @@ describe("deps-update workflow", () => {
 			"pnpm run --if-present deps:sync",
 		]);
 		expect(open).toBeGreaterThan(indexOfRun("deps:sync"));
+	});
+
+	// The bump installs releases nobody has reviewed, and their install scripts run.
+	it("gives the job that installs packages no token that can write", () => {
+		const [bump = "", openPr = ""] = raw.split(/^ {2}open-pr:$/m);
+		expect(bump).toMatch(/^permissions:\n {2}contents: read$/m);
+		expect(bump).toContain("persist-credentials: false");
+		expect(bump).not.toMatch(/^\s*[\w-]+:\s*write/m);
+		expect(bump).not.toContain("secrets.");
+		expect(openPr).toMatch(/^ {6}contents: write$/m);
+		expect(openPr).not.toMatch(/uses: (pnpm\/|actions\/setup-node)|run: (pnpm|npm|npx|node)\b/);
 	});
 
 	it.each(REQUIRED_CHECKS)(
@@ -182,7 +198,7 @@ describe("deps-update workflow", () => {
 		// GitHub parks the `pull_request` run of a GITHUB_TOKEN pull request
 		// until someone approves it. A dispatched run needs no approval.
 		expect(indexOfRun("gh workflow run ci.yml --ref chore/deps-update")).toBeGreaterThan(open);
-		expect((deps as { permissions?: Record<string, string> }).permissions?.actions).toBe("write");
+		expect(deps.jobs?.["open-pr"]?.permissions?.actions).toBe("write");
 		expect(readWorkflow("ci.yml").on).toHaveProperty("workflow_dispatch");
 	});
 
@@ -206,7 +222,7 @@ describe("deps-update workflow", () => {
 
 /**
  * The deps-report workflow (issue #27). Its schedule, permissions and script are
- * tested in scripts/deps-report.test.ts, a file all four templates share.
+ * tested in scripts/deps-report.test.ts, a file all five templates share.
  *
  * It exists because the weekly bot runs in minor mode, so majors accumulate where
  * nobody looks. What is asserted here is that it only *reports*: a step that wrote
@@ -236,7 +252,7 @@ describe("deps-report workflow", () => {
 
 /**
  * The compat-date workflow. What it runs, and in which order, is tested in
- * scripts/compat-date.test.ts, a file all four templates share.
+ * scripts/compat-date.test.ts, a file all five templates share.
  */
 describe("compat-date workflow", () => {
 	it("does not install git hooks into the runner", () => {
