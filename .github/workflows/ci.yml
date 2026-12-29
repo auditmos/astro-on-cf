@@ -4,6 +4,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Reachable via `gh workflow run ci.yml --ref <branch>`. GitHub parks the
+  # `pull_request` run of a pull request GITHUB_TOKEN opened until someone
+  # approves it. A dispatched run needs no approval, so deps-update.yml starts
+  # this workflow on its branch and its pull request shows the same checks.
+  workflow_dispatch:
 
 permissions:
   contents: read
