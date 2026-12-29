@@ -25,11 +25,6 @@
 	},
 	"permissions": {
 		"allow": [
-			"Bash(tail:*)",
-			"Bash(cat:*)",
-			"Bash(grep:*)",
-			"Bash(find:*)",
-			"Bash(ls:*)",
 			"WebFetch(domain:docs.astro.build)",
 			"WebFetch(domain:tailwindcss.com)",
 			"WebFetch(domain:developers.cloudflare.com)",
@@ -41,7 +36,6 @@
 			"mcp__ide__getDiagnostics",
 			"Bash(pnpm types:*)",
 			"Bash(pnpm lint:*)",
-			"Bash(pnpm view:*)",
 			"Bash(pnpm lint:ci)",
 			"Bash(pnpm test *)",
 			"Bash(pnpm knip)",
