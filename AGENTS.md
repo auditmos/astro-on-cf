@@ -73,7 +73,7 @@ pnpm gen:llms-txt         # regenerate llms.txt after editing AGENTS.md or .clau
 pnpm deps                 # check minor + patch updates
 pnpm deps:update          # apply them
 pnpm deps:major           # show major updates
-pnpm deps:major:report    # report pending majors into one tracked issue (--dry-run to print)
+pnpm deps:report          # keep one issue listing the major upgrades available (--dry-run prints them)
 pnpm release              # semantic-release (CI only)
 ```
 

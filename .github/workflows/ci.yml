@@ -2,31 +2,30 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
-  # Reachable via `gh workflow run ci.yml --ref <branch>`. GitHub parks the
-  # `pull_request` run of a pull request GITHUB_TOKEN opened until someone
-  # approves it. A dispatched run needs no approval, so deps-update.yml starts
-  # this workflow on its branch and its pull request shows the same checks.
+  # Reachable via `gh workflow run ci.yml --ref <branch>`. A GITHUB_TOKEN-created
+  # pull request does get a `pull_request` run, but GitHub parks it in
+  # `action_required` until someone clicks approve. workflow_dispatch is an
+  # explicit exception to that gate, so the bot workflows use it to get the same
+  # checks executed without waiting on a human.
   workflow_dispatch:
+  # release.yml calls this file, so a merge and a release pass one list of checks.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  # One run per ref. Superseded pushes to an open PR are cancelled; main is not,
-  # so every commit that can be released has its own recorded result.
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # `github.workflow` is the caller's name when release.yml calls this file, so a
+  # release's checks never share a group with a CI run on the same ref.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A push to main is a release: its checks always finish.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   # Future-proof: opt into Node 24 for JS actions before GH forces it (2026-06-02 default, 2026-09-16 hard cutoff)
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  # `pnpm install` runs `prepare` -> simple-git-hooks, which installs the pre-push
-  # hook into the CI runner, where it then fires on every automated push
-  # (create-pull-request, semantic-release) and can reject the push over checks
-  # CI has already run. Hooks are a local dev net; the explicit steps below are
-  # the CI contract, and they report per-step instead of failing inside a push.
+  # `prepare` installs the git hooks in the runner too. They are a local safety net
+  # and must not fire on an automated push.
   SKIP_SIMPLE_GIT_HOOKS: "1"
 
 jobs:
@@ -46,16 +45,19 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          # Explicit rather than lts/*: the engines floor, the @types/node major and
-          # the version CI runs have to agree, and lts/* silently walks away from them
-          # the day a new LTS lands — which is how they drifted apart before.
-          # scripts/repo-hygiene.test.ts fails when the three disagree, so moving Node
-          # majors is one reviewed edit instead of a surprise on a Tuesday.
-          node-version: "24"
+          # An exact version, not `lts/*` — a moving alias silently changes the
+          # runtime under a green build. Bump deliberately.
+          node-version-file: .node-version
           cache: pnpm
 
+      # `prepare` also generates the gitignored Worker types the type check needs.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # pnpm skips its peer check when installing from a lockfile, so an unmet
+      # peer installs cleanly and only surfaces as a broken build.
+      - name: Peer dependencies
+        run: pnpm peers check
 
       - name: Lint
         run: pnpm run lint:ci
@@ -69,12 +71,13 @@ jobs:
       - name: Knip
         run: pnpm run knip
 
-      # The gate this workflow exists for. `astro check` + `tsc` type-check the
-      # sources but never run the adapter, so a change that breaks production
-      # compilation (bad CSS import, adapter-incompatible dependency, failing
-      # Vite plugin) passes every check above and fails only here.
+      # `astro check` and `tsc` type-check the sources but never run the adapter,
+      # so a change that breaks compilation (bad CSS import, adapter-incompatible
+      # dependency, failing Vite plugin) passes every check above and fails only
+      # here. The script builds the dev environment (`astro build --mode dev`).
       - name: Build
         run: pnpm run build
 
+      # Raw and Brotli sizes of the built client JS and CSS, in the job summary.
       - name: Report client asset sizes
         run: pnpm --silent run perf:report >> "$GITHUB_STEP_SUMMARY"

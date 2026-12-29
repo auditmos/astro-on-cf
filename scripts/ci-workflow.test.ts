@@ -2,9 +2,12 @@
  * Contract test for the CI workflow set.
  *
  * The gap this closes: the release pipeline ran lint, types, test and knip but
- * never the production build, so a change that compiled locally-but-not-in-prod
- * merged green and was only discovered on a laptop at deploy time. The build is
- * the check that matters here — the others cannot substitute for it.
+ * never the build, so a change that type-checked and did not compile merged green
+ * and was only discovered on a laptop at deploy time. The build is the check that
+ * matters here — the others cannot substitute for it.
+ *
+ * The checks live in ci.yml alone. A pull request runs them, and release.yml
+ * calls the same file before it releases, so the two lists cannot drift apart.
  *
  * Asserting over the parsed YAML (rather than trusting review) means the gate
  * cannot be silently removed by a later edit to the workflow files. See issue #18.
@@ -21,7 +24,7 @@ type Step = {
 	with?: Record<string, unknown>;
 	env?: Record<string, unknown>;
 };
-type Job = { steps?: Step[] };
+type Job = { steps?: Step[]; uses?: string; needs?: string | string[] };
 type Workflow = {
 	on?: Record<string, unknown>;
 	env?: Record<string, unknown>;
@@ -48,13 +51,14 @@ function runsCommand(workflow: Workflow, command: string): boolean {
 	return runCommands(workflow).some((run) => run.includes(command));
 }
 
-/** The full check list every pipeline must run. `build` is the point of issue #18. */
+/** Every check a change must pass. `build` is the point of issue #18. */
 const REQUIRED_CHECKS = [
+	["peer dependency check", "pnpm peers check"],
 	["lint", "pnpm run lint:ci"],
 	["type check", "pnpm run types"],
 	["test", "pnpm run test"],
 	["dead-code check", "pnpm run knip"],
-	["production build", "pnpm run build"],
+	["build", "pnpm run build"],
 ] as const;
 
 describe("ci workflow", () => {
@@ -64,13 +68,31 @@ describe("ci workflow", () => {
 		expect(ci.on).toHaveProperty("pull_request");
 	});
 
-	it("triggers on pushes to main", () => {
-		const push = ci.on?.push as { branches?: string[] } | undefined;
-		expect(push?.branches).toContain("main");
+	// A push to main is a release, and release.yml runs these checks by calling
+	// this file. A push trigger here would run them a second time.
+	it("has no push trigger, and can be called by the release workflow", () => {
+		expect(ci.on).not.toHaveProperty("push");
+		expect(ci.on).toHaveProperty("workflow_call");
+	});
+
+	it("puts every step in the one job the other templates name the same", () => {
+		expect(Object.keys(ci.jobs ?? {})).toEqual(["checks"]);
+		expect((ci.jobs?.checks as { name?: string } | undefined)?.name).toBe("Checks");
 	});
 
 	it.each(REQUIRED_CHECKS)("runs the %s", (_label, command) => {
 		expect(runsCommand(ci, command)).toBe(true);
+	});
+
+	// pnpm skips its peer check when it installs from a lockfile, so an unmet
+	// peer installs cleanly and only shows as a broken build.
+	it("checks peer dependencies after the install and before the build", () => {
+		const commands = runCommands(ci);
+		const install = commands.indexOf("pnpm install --frozen-lockfile");
+		const peers = commands.indexOf("pnpm peers check");
+		expect(install).toBeGreaterThanOrEqual(0);
+		expect(peers).toBeGreaterThan(install);
+		expect(peers).toBeLessThan(commands.indexOf("pnpm run build"));
 	});
 
 	it("reports client asset sizes after the build in the checks job", () => {
@@ -89,17 +111,29 @@ describe("ci workflow", () => {
 
 describe("release workflow", () => {
 	const release = readWorkflow("release.yml");
+	const jobs = Object.entries(release.jobs ?? {});
+	const [ciJob] = jobs.find(([, job]) => job.uses === "./.github/workflows/ci.yml") ?? [];
+	const [, releaseJob] =
+		jobs.find(([, job]) => job.steps?.some((step) => step.run?.includes("semantic-release"))) ?? [];
 
-	it.each(REQUIRED_CHECKS)("runs the %s", (_label, command) => {
-		expect(runsCommand(release, command)).toBe(true);
+	it("triggers on pushes to main", () => {
+		const push = release.on?.push as { branches?: string[] } | undefined;
+		expect(push?.branches).toEqual(["main"]);
 	});
 
-	it("runs the build before releasing", () => {
-		const commands = runCommands(release);
-		const build = commands.findIndex((run) => run.includes("pnpm run build"));
-		const semanticRelease = commands.findIndex((run) => run.includes("semantic-release"));
-		expect(build).toBeGreaterThanOrEqual(0);
-		expect(semanticRelease).toBeGreaterThan(build);
+	it("gets its checks by calling the CI workflow", () => {
+		expect(ciJob).toBeDefined();
+	});
+
+	// Nothing is released that a pull request would not have been allowed to
+	// merge: the build of issue #18 included.
+	it("releases only after those checks passed", () => {
+		expect(releaseJob).toBeDefined();
+		expect([releaseJob?.needs].flat()).toContain(ciJob);
+	});
+
+	it.each(REQUIRED_CHECKS)("repeats no %s of its own", (_label, command) => {
+		expect(runsCommand(release, command)).toBe(false);
 	});
 
 	it("does not install git hooks into the runner", () => {
@@ -171,50 +205,32 @@ describe("deps-update workflow", () => {
 });
 
 /**
- * The majors-report workflow (issue #27).
+ * The deps-report workflow (issue #27). Its schedule, permissions and script are
+ * tested in scripts/deps-report.test.ts, a file all four templates share.
  *
  * It exists because the weekly bot runs in minor mode, so majors accumulate where
- * nobody looks. Two properties are asserted rather than reviewed: it runs on a
- * schedule, and it *reports* — a step that wrote package.json would turn a
- * surfacing job into an unreviewed upgrade, which is the one thing the phase
- * promised not to do.
+ * nobody looks. What is asserted here is that it only *reports*: a step that wrote
+ * package.json would turn a surfacing job into an unreviewed upgrade.
  */
-describe("majors-report workflow", () => {
-	const majors = readWorkflow("majors-report.yml");
-	const commands = runCommands(majors);
-
-	it("runs on a schedule, so majors surface without anyone remembering to look", () => {
-		const schedule = majors.on?.schedule as { cron?: string }[] | undefined;
-		expect(schedule?.[0]?.cron).toBeTruthy();
-	});
-
-	it("can also be run by hand, so the report is reproducible on demand", () => {
-		expect(majors.on).toHaveProperty("workflow_dispatch");
-	});
-
-	it("may write issues, and only issues", () => {
-		const permissions = (majors as { permissions?: Record<string, string> }).permissions;
-		expect(permissions?.issues).toBe("write");
-		expect(permissions?.contents).toBe("read");
-	});
-
-	it("runs the reporter", () => {
-		expect(runsCommand(majors, "deps:major:report")).toBe(true);
-	});
+describe("deps-report workflow", () => {
+	// Read per test: a missing file then fails these tests, not the whole file.
+	const report = (): Workflow => readWorkflow("deps-report.yml");
 
 	it("performs no upgrade — this job makes majors visible, it does not take them", () => {
-		const writes = commands.filter((run) =>
+		const writes = runCommands(report()).filter((run) =>
 			/deps:major:update|deps:update|taze[^\n]*(-w\b|--write)/.test(run),
 		);
 		expect(writes).toEqual([]);
 	});
 
 	it("opens no pull request, since there is no change to propose", () => {
-		expect(steps(majors).filter((step) => step.uses?.includes("create-pull-request"))).toEqual([]);
+		expect(steps(report()).filter((step) => step.uses?.includes("create-pull-request"))).toEqual(
+			[],
+		);
 	});
 
 	it("does not install git hooks into the runner", () => {
-		expect(majors.env?.SKIP_SIMPLE_GIT_HOOKS).toBe("1");
+		expect(report().env?.SKIP_SIMPLE_GIT_HOOKS).toBe("1");
 	});
 });
 

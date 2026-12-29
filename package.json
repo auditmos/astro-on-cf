@@ -36,7 +36,7 @@
 		"deps:update": "taze -r -w",
 		"deps:major": "taze -r major",
 		"deps:major:update": "taze -r major -w",
-		"deps:major:report": "tsx scripts/report-majors.ts"
+		"deps:report": "tsx scripts/deps-report.ts"
 	},
 	"dependencies": {
 		"@astrojs/cloudflare": "^15.0.0",

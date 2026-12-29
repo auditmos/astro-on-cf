@@ -35,6 +35,18 @@ import { resolve } from "node:path";
 const ROOT = resolve(import.meta.dirname, "..");
 const README = readFileSync(resolve(ROOT, "README.md"), "utf8");
 const PROJECT_DOC = readFileSync(resolve(ROOT, "AGENTS.md"), "utf8");
+/**
+ * The contributor guides make the same two kinds of claim. A relative link in
+ * them would resolve from `.github/`, so they name files in backticks instead.
+ */
+const DOCS: [name: string, doc: string][] = [
+	["AGENTS.md", PROJECT_DOC],
+	["README.md", README],
+	...[".github/CONTRIBUTING.md", ".github/SUPPORT.md"].map((file): [string, string] => [
+		file,
+		readFileSync(resolve(ROOT, file), "utf8"),
+	]),
+];
 const SCRIPTS =
 	(
 		JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8")) as {
@@ -101,10 +113,7 @@ function treeBlockUnder(doc: string, heading: string): string {
 	return match?.[1] ?? "";
 }
 
-describe.each([
-	["AGENTS.md", PROJECT_DOC],
-	["README.md", README],
-])("%s pointers", (_name, doc) => {
+describe.each(DOCS)("%s pointers", (_name, doc) => {
 	const pointers = pointersIn(doc);
 
 	it("points at something", () => {
@@ -171,7 +180,7 @@ describe("README Worker configuration", () => {
  * `deploy` here would re-admit the original bug — so every entry must be a
  * command whose built-in behaviour is exactly what the doc means.
  */
-const DOCUMENTED_BUILT_INS = ["install", "exec"];
+const DOCUMENTED_BUILT_INS = ["install", "exec", "peers"];
 
 /**
  * A command is only a claim where it is presented as one: a fenced block or
@@ -193,10 +202,7 @@ function commandsIn(doc: string): string[] {
 	];
 }
 
-describe.each([
-	["AGENTS.md", PROJECT_DOC],
-	["README.md", README],
-])("%s commands", (_name, doc) => {
+describe.each(DOCS)("%s commands", (_name, doc) => {
 	const commands = commandsIn(doc);
 
 	it("prints some, so the checks below are not vacuous", () => {
