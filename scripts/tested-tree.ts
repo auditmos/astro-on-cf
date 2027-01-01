@@ -1,184 +1,155 @@
 /**
- * Decides whether a push to main may skip the checks its pull request passed,
- * for .github/workflows/ci.yml. Why, and what it refuses:
- * docs/decisions/ci-speed.md.
+ * Decides whether a push to main needs the CI checks again, for
+ * .github/workflows/release.yml. It does not when the merged pull request's own
+ * CI run was green on exactly the files that are now on main.
  *
- *   node scripts/tested-tree.ts record    names the tree this run checked
- *   node scripts/tested-tree.ts find      outputs skip=true when a green run checked this one
+ * A run says what it tested in the name of a step of ci.yml, `Tested tree <sha>`:
+ * the git tree it checked out. For a pull request that is its merge with main as
+ * it was then, so a main that moved in between gives another tree.
  *
- * `find` runs before the install, on the runner's own Node: built-ins only, and
- * no import of another script. It never fails the run. Whatever it cannot
- * establish is a reason to run every check.
+ * Anything else answers "run the checks": a direct push, a pull request from a
+ * fork, a run that is red or still going, an API error.
+ *
+ * The same file in all five templates (tstack-on-cf, hono-on-cf, saas-on-cf,
+ * astro-on-cf, effect-on-cf): change one, change the others.
+ *
+ *   node scripts/tested-tree.ts    writes `tested=true|false` to $GITHUB_OUTPUT
+ *
+ * It runs before anything is installed, on the runner's own Node.js: built-ins
+ * only, and no import of another script.
  */
 
 import { execFileSync } from "node:child_process";
-import { appendFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const WORKFLOW = "ci.yml";
-const REQUEST_TIMEOUT_MS = 10_000;
+/** More than this would be a second page: not looked at, so not trusted. */
+const PER_PAGE = 100;
+const SHA = /^[0-9a-f]{40,64}$/;
+const TESTED_TREE = /^Tested tree ([0-9a-f]{40,64})$/;
 
-/**
- * The artifact a run leaves. It is no proof alone: a job writes it, and the run can
- * still fail in the other one. A tree hash covers every tracked file.
- */
-export function artifactName(tree: string): string {
-	return `checked-tree-${tree}`;
+export interface Push {
+	commit: string;
+	/** The git tree of `commit`. */
+	tree: string;
+	branch: string;
 }
 
-export type PullRequest = {
+export interface Verdict {
+	tested: boolean;
+	reason: string;
+}
+
+/** GETs a path under `/repos/{owner}/{repo}/`; throws when the answer is not a 2xx. */
+export type GetJson = (path: string) => Promise<unknown>;
+
+interface Pull {
 	number: number;
 	merged_at: string | null;
 	merge_commit_sha: string | null;
-	head: { sha: string };
-	base: { ref: string };
-};
-export type Run = {
+	base: { ref: string; repo: { id: number } };
+	head: { sha: string; repo: { id: number } | null };
+}
+
+interface Run {
 	id: number;
 	event: string;
-	head_sha: string;
 	status: string | null;
 	conclusion: string | null;
-	/** 0 in a completed run means GitHub parked it for approval: it checked nothing. */
-	jobs: number;
-};
-export type Artifact = {
-	name: string;
-	expired: boolean;
-	workflow_run: { id: number } | null;
-};
-export type Decision = { skip: boolean; reason: string };
-
-const full = (reason: string): Decision => ({ skip: false, reason });
-
-/** The one pull request whose merge made `sha` the tip of `branch`. */
-export function mergedPullRequest(
-	pulls: readonly PullRequest[],
-	sha: string,
-	branch: string,
-): PullRequest | undefined {
-	const merged = pulls.filter(
-		(pull) => pull.merged_at && pull.merge_commit_sha === sha && pull.base.ref === branch,
-	);
-	return merged.length === 1 ? merged[0] : undefined;
 }
+
+interface Job {
+	conclusion: string | null;
+	steps?: { name: string; conclusion: string | null }[];
+}
+
+const checks = (reason: string): Verdict => ({ tested: false, reason });
 
 /**
- * Skips only when a green CI run of the pull request's last commit left an
- * artifact that names `tree`, and no other run of that commit says otherwise.
+ * The one tree a green run names. A job may be skipped: ci.yml skips one only by
+ * repository, so a push would skip it too.
  */
-export function decide(evidence: {
-	tree: string;
-	pull: PullRequest;
-	runs: readonly Run[];
-	artifacts: readonly Artifact[];
-}): Decision {
-	const { tree, pull, artifacts } = evidence;
-	const runs = evidence.runs.filter(
-		(run) => run.head_sha === pull.head.sha && (run.jobs > 0 || run.status !== "completed"),
+function treeOf(jobs: Job[]): string | undefined {
+	if (jobs.some(({ conclusion }) => conclusion !== "success" && conclusion !== "skipped")) {
+		return undefined;
+	}
+	const trees = jobs
+		.flatMap(({ steps = [] }) => steps)
+		.filter(({ conclusion }) => conclusion === "success")
+		.flatMap(({ name }) => TESTED_TREE.exec(name)?.[1] ?? []);
+	return trees.length === 1 ? trees[0] : undefined;
+}
+
+/** What the CI runs of a merged pull request say about `tree`, all of them together. */
+async function readRuns(pr: string, runs: Run[], tree: string, get: GetJson): Promise<Verdict> {
+	let green: number | undefined;
+	for (const { id, event, status, conclusion } of runs) {
+		if (status !== "completed") return checks(`run ${id} of ${pr} has not finished`);
+		if (conclusion === "cancelled") continue;
+		const { jobs, total_count } = (await get(`actions/runs/${id}/jobs?per_page=${PER_PAGE}`)) as {
+			jobs: Job[];
+			total_count: number;
+		};
+		// A bot's `pull_request` run that nobody approved has no jobs, and says nothing.
+		if (total_count === 0) continue;
+		// Every one of them: a commit that passed once and failed once is not green.
+		if (conclusion !== "success") return checks(`run ${id} of ${pr} ended as ${conclusion}`);
+		const ofPull = event === "pull_request" || event === "workflow_dispatch";
+		if (ofPull && total_count === jobs.length && treeOf(jobs) === tree) green = id;
+	}
+	if (green === undefined) return checks(`no green run of ${pr} tested tree ${tree}`);
+	return { tested: true, reason: `run ${green} of ${pr} passed on tree ${tree}` };
+}
+
+async function decide({ commit, tree, branch }: Push, get: GetJson): Promise<Verdict> {
+	if (!SHA.test(commit) || !SHA.test(tree)) return checks("the push has no readable commit");
+
+	const pulls = (await get(`commits/${commit}/pulls?per_page=${PER_PAGE}`)) as Pull[];
+	const merged = pulls.filter(
+		(each) => each.merged_at && each.merge_commit_sha === commit && each.base.ref === branch,
 	);
+	const [pull] = merged;
+	if (!pull || merged.length !== 1) return checks("the commit is not one merged pull request");
 	const pr = `#${pull.number}`;
-	if (runs.length === 0) return full(`no CI run checked the last commit of ${pr}`);
+	if (pull.head.repo?.id !== pull.base.repo.id) return checks(`${pr} is from a fork`);
 
-	const notGreen = runs.find((run) => run.status !== "completed" || run.conclusion !== "success");
-	if (notGreen) {
-		const state = notGreen.conclusion ?? notGreen.status;
-		return full(`CI run ${notGreen.id} of ${pr} is ${state}, not green`);
-	}
-
-	const green = new Set(
-		runs
-			.filter((run) => run.event === "pull_request" || run.event === "workflow_dispatch")
-			.map((run) => run.id),
-	);
-	const proof = artifacts.find(
-		(artifact) =>
-			artifact.name === artifactName(tree) &&
-			!artifact.expired &&
-			artifact.workflow_run !== null &&
-			green.has(artifact.workflow_run.id),
-	);
-	if (!proof) return full(`no green run of ${pr} checked tree ${tree}`);
-	return { skip: true, reason: `run ${proof.workflow_run?.id} of ${pr} passed on tree ${tree}` };
+	const { workflow_runs, total_count } = (await get(
+		`actions/workflows/ci.yml/runs?head_sha=${pull.head.sha}&per_page=${PER_PAGE}`,
+	)) as { workflow_runs: Run[]; total_count: number };
+	if (total_count !== workflow_runs.length) return checks(`${pr} has too many CI runs to read`);
+	return readRuns(pr, workflow_runs, tree, get);
 }
 
-function required(name: string): string {
-	const value = process.env[name];
-	if (!value) throw new Error(`${name} is not set`);
-	return value;
-}
-
-function headTree(): string {
-	return execFileSync("git", ["rev-parse", "HEAD^{tree}"], { encoding: "utf8" }).trim();
-}
-
-async function get<T>(path: string): Promise<T> {
-	const url = `${required("GITHUB_API_URL")}/repos/${required("GITHUB_REPOSITORY")}/${path}`;
-	const response = await fetch(url, {
-		headers: {
-			accept: "application/vnd.github+json",
-			authorization: `Bearer ${required("GITHUB_TOKEN")}`,
-		},
-		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-	});
-	if (!response.ok) throw new Error(`GET ${path} answered ${response.status}`);
-	return (await response.json()) as T;
-}
-
-/** Every CI run of `sha`. A list cut short could hide a red one, so it throws. */
-async function runsOf(sha: string): Promise<Run[]> {
-	const { total_count, workflow_runs } = await get<{
-		total_count: number;
-		workflow_runs: Omit<Run, "jobs">[];
-	}>(`actions/workflows/${WORKFLOW}/runs?head_sha=${sha}&per_page=100`);
-	if (total_count !== workflow_runs.length) throw new Error(`${total_count} CI runs of ${sha}`);
-	return Promise.all(
-		workflow_runs.map(async (run) => {
-			if (run.conclusion === "success") return { ...run, jobs: 1 };
-			const jobs = await get<{ total_count: number }>(`actions/runs/${run.id}/jobs`);
-			return { ...run, jobs: jobs.total_count };
-		}),
-	);
-}
-
-async function find(): Promise<Decision> {
-	const sha = required("GITHUB_SHA");
-	const tree = headTree();
-	const pulls = await get<PullRequest[]>(`commits/${sha}/pulls?per_page=100`);
-	const pull = mergedPullRequest(pulls, sha, required("GITHUB_REF_NAME"));
-	if (!pull) return full(`${sha} is not the merge of one pull request`);
-	const [runs, { artifacts }] = await Promise.all([
-		runsOf(pull.head.sha),
-		get<{ artifacts: Artifact[] }>(`actions/artifacts?name=${artifactName(tree)}&per_page=100`),
-	]);
-	return decide({ tree, pull, runs, artifacts });
-}
-
-async function findOrRunEverything(): Promise<Decision> {
+/** Never rejects: what cannot be read has not been shown to be tested. */
+export async function testedTree(push: Push, get: GetJson): Promise<Verdict> {
 	try {
-		return await find();
+		return await decide(push, get);
 	} catch (error) {
-		return full(error instanceof Error ? error.message : String(error));
+		return checks(`could not tell: ${error instanceof Error ? error.message : String(error)}`);
 	}
 }
 
-async function main(command: string | undefined): Promise<void> {
-	if (command === "record") {
-		const tree = headTree();
-		const file = join(required("RUNNER_TEMP"), "checked-tree.txt");
-		writeFileSync(file, `${tree}\n`);
-		appendFileSync(required("GITHUB_OUTPUT"), `name=${artifactName(tree)}\nfile=${file}\n`);
-		return;
-	}
-	if (command !== "find") throw new Error("Usage: node scripts/tested-tree.ts record|find");
-	const { skip, reason } = await findOrRunEverything();
-	const line = `${skip ? "Checks skipped" : "Every check runs"}: ${reason}`;
-	console.log(line);
-	appendFileSync(required("GITHUB_STEP_SUMMARY"), `${line}\n`);
-	appendFileSync(required("GITHUB_OUTPUT"), `skip=${skip}\n`);
+async function main(): Promise<void> {
+	const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN } = process.env;
+	const { GITHUB_SHA = "", GITHUB_REF_NAME = "", GITHUB_OUTPUT } = process.env;
+	const get: GetJson = async (path) => {
+		const response = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
+			headers: {
+				accept: "application/vnd.github+json",
+				authorization: `Bearer ${GITHUB_TOKEN}`,
+			},
+			signal: AbortSignal.timeout(10_000),
+		});
+		if (!response.ok) throw new Error(`GET ${path} answered ${response.status}`);
+		return response.json();
+	};
+	const tree = execFileSync("git", ["rev-parse", `${GITHUB_SHA}^{tree}`], {
+		encoding: "utf8",
+	}).trim();
+	const push = { commit: GITHUB_SHA, tree, branch: GITHUB_REF_NAME };
+	const { tested, reason } = await testedTree(push, get);
+	console.log(`${tested ? "Skipping the checks" : "Running every check"}: ${reason}`);
+	if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, `tested=${tested}\n`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	await main(process.argv[2]);
-}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

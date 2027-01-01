@@ -59,7 +59,7 @@ The git hooks run part of them for you: `pnpm lint:ci` before a commit, `pnpm ty
 
 ## Releases
 
-A push to `main` is a release. The Release workflow runs the same checks as a pull request, or skips them when a merge's tree is the one its pull request passed on (`docs/decisions/ci-speed.md`). Then semantic-release reads the commits since the last tag, updates `CHANGELOG.md` and publishes the GitHub release. Nobody sets a version by hand.
+A push to `main` is a release. The Release workflow first runs the job `Plan`, which looks up whether the merged pull request passed CI on the same git tree. If it did, the checks are skipped. If not, or in any doubt, the same checks as on a pull request run (`docs/decisions/ci-speed.md`). Then semantic-release reads the commits since the last tag, updates `CHANGELOG.md` and publishes the GitHub release. Nobody sets a version by hand.
 
 | Commit | Release |
 |--------|---------|
