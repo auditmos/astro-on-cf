@@ -11,8 +11,12 @@ on:
   # release.yml calls this file, so a merge and a release pass one list of checks.
   workflow_call:
 
+# The two reads let a push to main look up what its pull request passed. release.yml
+# grants the same: a called workflow gets no permission its caller lacks.
 permissions:
+  actions: read
   contents: read
+  pull-requests: read
 
 concurrency:
   # `github.workflow` is the caller's name when release.yml calls this file, so a
@@ -39,10 +43,24 @@ jobs:
         with:
           persist-credentials: false
 
+      # A merge whose tree a green run of its pull request already checked skips
+      # the rest. No output, for whatever reason, means every check runs.
+      # See docs/decisions/ci-speed.md.
+      - name: Look for this tree in the pull request's checks
+        id: tested
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/tested-tree.ts find
+
       - name: Setup pnpm
+        if: steps.tested.outputs.skip != 'true'
         uses: pnpm/action-setup@v6
 
       - name: Setup Node.js
+        if: steps.tested.outputs.skip != 'true'
         uses: actions/setup-node@v7
         with:
           # An exact version, not `lts/*` — a moving alias silently changes the
@@ -52,23 +70,33 @@ jobs:
 
       # `prepare` also generates the gitignored Worker types the type check needs.
       - name: Install dependencies
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile
 
       # pnpm skips its peer check when installing from a lockfile, so an unmet
       # peer installs cleanly and only surfaces as a broken build.
       - name: Peer dependencies
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm peers check
 
       - name: Lint
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm run lint:ci
 
-      - name: Type check
-        run: pnpm run types
-
+      # Runs beside the steps below, up to "Wait for the tests". It starts after the
+      # lint on purpose: a test stages a file that must fail the lint under src/.
       - name: Test
+        id: test
+        if: steps.tested.outputs.skip != 'true'
+        background: true
         run: pnpm run test
 
+      - name: Type check
+        if: steps.tested.outputs.skip != 'true'
+        run: pnpm run types
+
       - name: Knip
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm run knip
 
       # `astro check` and `tsc` type-check the sources but never run the adapter,
@@ -76,8 +104,31 @@ jobs:
       # dependency, failing Vite plugin) passes every check above and fails only
       # here. The script builds the dev environment (`astro build --mode dev`).
       - name: Build
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm run build
 
       # Raw and Brotli sizes of the built client JS and CSS, in the job summary.
       - name: Report client asset sizes
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm --silent run perf:report >> "$GITHUB_STEP_SUMMARY"
+
+      # Fails when the tests did.
+      - name: Wait for the tests
+        wait: test
+
+      # Left for the push that merges this pull request. Without it that push runs
+      # every check, so a failed upload costs time and nothing else.
+      - name: Name the checked tree
+        id: tree
+        if: github.event_name != 'push'
+        run: node scripts/tested-tree.ts record
+
+      - name: Record the checked tree
+        if: github.event_name != 'push'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.tree.outputs.name }}
+          path: ${{ steps.tree.outputs.file }}
+          overwrite: true
+          retention-days: 7

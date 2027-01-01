@@ -47,7 +47,7 @@ In a project made from the template, `origin` is another repository: ignore this
 - `src/styles/globals.css` — Tailwind v4 entry, with source detection scoped to `src/`
 - `src/env.d.ts` — declares `App.Locals` with the adapter's `cfContext`
 - `docs/` — business requirements and design docs
-- `docs/decisions/` — architecture decisions, one file per topic (`docs/decisions/error-handling.md`: the `/api` error contract)
+- `docs/decisions/` — architecture decisions, one file per topic (`docs/decisions/error-handling.md`: the `/api` error contract; `docs/decisions/ci-speed.md`: when a merge skips its checks)
 - `plans/` — phased implementation plans, one per PRD
 - `cloudflare.config.ts` — the Worker of each environment: name, compatibility date, bindings, secrets
 - `.cloudflare/` — generated and never committed: build output, `Env` types (`pnpm cf-typegen`), local state
