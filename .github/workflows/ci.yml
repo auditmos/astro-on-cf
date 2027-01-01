@@ -11,8 +11,12 @@ on:
   # release.yml calls this file, so a merge and a release pass one list of checks.
   workflow_call:
 
+# The two reads let a push to main look up what its pull request passed. release.yml
+# grants the same: a called workflow gets no permission its caller lacks.
 permissions:
+  actions: read
   contents: read
+  pull-requests: read
 
 concurrency:
   # `github.workflow` is the caller's name when release.yml calls this file, so a
@@ -28,6 +32,8 @@ env:
   # and must not fire on an automated push.
   SKIP_SIMPLE_GIT_HOOKS: "1"
 
+# Two jobs of about the same length, by measurement: the tests take as long as all the
+# other checks together. A third would add more setup than it takes away.
 jobs:
   checks:
     name: Checks
@@ -39,10 +45,24 @@ jobs:
         with:
           persist-credentials: false
 
+      # A merge whose tree a green run of its pull request already checked skips
+      # the rest. No output, for whatever reason, means every check runs.
+      # See docs/decisions/ci-speed.md.
+      - name: Look for this tree in the pull request's checks
+        id: tested
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/tested-tree.ts find
+
       - name: Setup pnpm
+        if: steps.tested.outputs.skip != 'true'
         uses: pnpm/action-setup@v6
 
       - name: Setup Node.js
+        if: steps.tested.outputs.skip != 'true'
         uses: actions/setup-node@v7
         with:
           # An exact version, not `lts/*` — a moving alias silently changes the
@@ -52,23 +72,25 @@ jobs:
 
       # `prepare` also generates the gitignored Worker types the type check needs.
       - name: Install dependencies
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile
 
       # pnpm skips its peer check when installing from a lockfile, so an unmet
       # peer installs cleanly and only surfaces as a broken build.
       - name: Peer dependencies
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm peers check
 
       - name: Lint
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm run lint:ci
 
       - name: Type check
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm run types
 
-      - name: Test
-        run: pnpm run test
-
       - name: Knip
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm run knip
 
       # `astro check` and `tsc` type-check the sources but never run the adapter,
@@ -76,8 +98,67 @@ jobs:
       # dependency, failing Vite plugin) passes every check above and fails only
       # here. The script builds the dev environment (`astro build --mode dev`).
       - name: Build
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm run build
 
       # Raw and Brotli sizes of the built client JS and CSS, in the job summary.
       - name: Report client asset sizes
+        if: steps.tested.outputs.skip != 'true'
         run: pnpm --silent run perf:report >> "$GITHUB_STEP_SUMMARY"
+
+      # Left for the push that merges this pull request, which trusts it only once the
+      # whole run is green, the tests included. Without it that push runs every check,
+      # so a failed upload costs time and nothing else.
+      - name: Name the checked tree
+        id: tree
+        if: github.event_name != 'push'
+        run: node scripts/tested-tree.ts record
+
+      - name: Record the checked tree
+        if: github.event_name != 'push'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.tree.outputs.name }}
+          path: ${{ steps.tree.outputs.file }}
+          overwrite: true
+          retention-days: 7
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # As in the job above.
+      - name: Look for this tree in the pull request's checks
+        id: tested
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/tested-tree.ts find
+
+      - name: Setup pnpm
+        if: steps.tested.outputs.skip != 'true'
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        if: steps.tested.outputs.skip != 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.tested.outputs.skip != 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        if: steps.tested.outputs.skip != 'true'
+        run: pnpm run test

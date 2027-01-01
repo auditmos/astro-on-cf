@@ -25,12 +25,15 @@ env:
 
 jobs:
   # The checks a pull request gets, from the same file: nothing is released
-  # that a pull request would not have been allowed to merge.
+  # that a pull request would not have been allowed to merge. The two extra reads
+  # are for a ci.yml that looks up what the merged pull request already passed.
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
     permissions:
+      actions: read
       contents: read
+      pull-requests: read
 
   release:
     name: Release

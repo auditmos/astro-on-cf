@@ -35,15 +35,15 @@ No secret or database is needed to run the template as it ships.
 
 ## Checks
 
-CI runs these on every pull request, in this order, and all must pass:
+CI runs these on every pull request, and all must pass. The tests run in a job of their own:
 
 ```bash
 pnpm peers check    # no unmet peer dependency
 pnpm lint:ci        # Biome
 pnpm types          # astro check + tsc --noEmit
-pnpm test           # Vitest
 pnpm knip           # no unused files, dependencies or exports
 pnpm build          # build of the dev environment
+pnpm test           # Vitest
 ```
 
 The git hooks run part of them for you: `pnpm lint:ci` before a commit, `pnpm types` and `pnpm knip` before a push.
@@ -59,7 +59,7 @@ The git hooks run part of them for you: `pnpm lint:ci` before a commit, `pnpm ty
 
 ## Releases
 
-A push to `main` is a release. The Release workflow runs the same checks as a pull request, then semantic-release reads the commits since the last tag, updates `CHANGELOG.md` and publishes the GitHub release. Nobody sets a version by hand.
+A push to `main` is a release. The Release workflow runs the same checks as a pull request, or skips them when a merge's tree is the one its pull request passed on (`docs/decisions/ci-speed.md`). Then semantic-release reads the commits since the last tag, updates `CHANGELOG.md` and publishes the GitHub release. Nobody sets a version by hand.
 
 | Commit | Release |
 |--------|---------|
