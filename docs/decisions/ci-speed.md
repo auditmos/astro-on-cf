@@ -20,7 +20,7 @@ merge into main, not the branch alone. `Plan` skips only when all of this holds:
 | The pushed commit is the merge of exactly one pull request into this branch | A direct push runs every check |
 | The pull request comes from this repository | A fork's pull request runs every check |
 | Every CI run on the pull request's last commit is finished, and green if it had a job | A red, cancelled or unfinished run means every check runs |
-| Those runs can be no other pull request's: same branch, a base that never changed, no other pull request open from that branch since this one opened | A run of a weaker `ci.yml` could name any tree, so every check runs |
+| Those runs can be no other pull request's: same branch, a base that never changed, no other pull request from that branch that has the same commit, is open or changed since this one opened | A run of a weaker `ci.yml` could name any tree, so every check runs |
 | One of those runs names the pushed commit's tree, and all its jobs passed, the tests included | If main moved on since, the tree differs and every check runs |
 
 - An error, a timeout, a cut-short list or a failed `Plan` runs every check. The log of
