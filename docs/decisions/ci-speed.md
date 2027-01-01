@@ -10,28 +10,28 @@ the tests waited for one file whose cases ran one after another.
 ## Decision
 
 **1. A push to main skips the checks when its tree already passed them.**
-A pull request's run leaves an artifact named `checked-tree-<tree>`, where
-`<tree>` is the git tree it checked out: the merge of the pull request into main, not
-the branch alone. On a push, `scripts/tested-tree.ts find` skips only when all of
-this holds:
+The job `Plan` in `release.yml` runs `scripts/tested-tree.ts` and decides once for the
+whole of `ci.yml`. A CI run names the git tree it checked out in a step,
+`Tested tree <sha>`, at the end of the job `Checks`. For a pull request that is its
+merge into main, not the branch alone. `Plan` skips only when all of this holds:
 
 | Evidence | Otherwise |
 |---|---|
 | The pushed commit is the merge of exactly one pull request into this branch | A direct push runs every check |
-| CI ran on that pull request's last commit, and every run that had a job is green | A red, cancelled or unfinished run means every check runs |
-| One of those runs left an unexpired artifact that names the pushed commit's tree | If main moved on since, the tree differs and every check runs |
+| The pull request comes from this repository | A fork's pull request runs every check |
+| Every CI run on the pull request's last commit is finished, and green if it had a job | A red, cancelled or unfinished run means every check runs |
+| Those runs can be no other pull request's: same branch, a base that never changed, no other pull request open from that branch since this one opened | A run of a weaker `ci.yml` could name any tree, so every check runs |
+| One of those runs names the pushed commit's tree, and all its jobs passed, the tests included | If main moved on since, the tree differs and every check runs |
 
-- An error, a timeout, a missing permission or a cut-short list runs every check, and
-  the job summary says why
+- An error, a timeout, a cut-short list or a failed `Plan` runs every check. The log of
+  `Plan` says why
 - A run GitHub parked for approval has no job and checked nothing, so it is ignored.
   The weekly bots' checks come from a dispatched run
-- The artifact's name alone proves nothing, since a pull request can edit its own
-  workflow. It counts only when it comes from a run of the pull request that was merged
-- Artifacts expire after 7 days, so an older result is never trusted
+- `release.yml`, `scripts/tested-tree.ts` and its test are the same in all five
+  templates. Change one, change the others
 
 **2. The tests have a job of their own.** They take about as long as the lint, the type
-check, knip and the build together, so the two jobs end at about the same time. Both look
-up the tree, so on a merge both skip.
+check, knip and the build together, so the two jobs end at about the same time.
 
 **3. The slow test files start fewer processes and wait for none.** The runner has 4
 vCPUs (2 in a private repository), and vitest uses all but one.
@@ -53,7 +53,8 @@ vCPUs (2 in a private repository), and vitest uses all but one.
 ## Cost
 
 A private project pays for every started minute of each job, so a run of CI costs two
-minutes instead of one, a skipped one included. Public repositories pay nothing.
+minutes instead of one. A skipped run costs the one minute of `Plan`. Public repositories
+pay nothing. A direct push waits about 10 s for `Plan` before its checks start.
 
 ## What this does not cover
 

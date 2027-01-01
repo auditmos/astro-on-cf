@@ -28,6 +28,8 @@ type Step = {
 	env?: Record<string, unknown>;
 };
 type Job = {
+	if?: string;
+	"continue-on-error"?: boolean;
 	steps?: Step[];
 	uses?: string;
 	needs?: string | string[];
@@ -118,53 +120,30 @@ describe("ci workflow", () => {
 	});
 });
 
-// docs/decisions/ci-speed.md: a merge skips the checks its pull request passed.
-describe("ci workflow shortcut", () => {
+// docs/decisions/ci-speed.md: release.yml skips this whole file or none of it, and
+// scripts/tested-tree.test.ts tests that decision.
+describe("ci workflow as evidence for a merge", () => {
 	const ci = readWorkflow("ci.yml");
-	const FIND = "node scripts/tested-tree.ts find";
-	const RECORD = "node scripts/tested-tree.ts record";
-	const isCheck = (step: Step): boolean => step.if === "steps.tested.outputs.skip != 'true'";
 
-	describe.each(Object.entries(ci.jobs ?? {}))("in the %s job", (_name, job) => {
-		const [checkout, find, ...rest] = job.steps ?? [];
+	it.each(Object.entries(ci.jobs ?? {}))(
+		"skips nothing in the %s job, and lets nothing fail quietly",
+		(_name, job) => {
+			expect(job.steps?.length).toBeGreaterThan(0);
+			expect(
+				[job, ...(job.steps ?? [])].filter((each) => each.if || each["continue-on-error"]),
+			).toEqual([]);
+		},
+	);
 
-		it("looks for an earlier pass on a push only, and survives a lookup that fails", () => {
-			expect(checkout?.uses).toMatch(/^actions\/checkout@/);
-			expect(find).toMatchObject({
-				id: "tested",
-				if: "github.event_name == 'push'",
-				"continue-on-error": true,
-				run: FIND,
-			});
-		});
-
-		// `!= 'true'` and not `== 'false'`: a lookup that said nothing runs every check.
-		it("skips a check for that reason and no other, and lets none fail quietly", () => {
-			const checks = rest.filter((step) => step.if !== "github.event_name != 'push'");
-			expect(checks.length).toBeGreaterThan(0);
-			expect(checks.filter((step) => !isCheck(step) || step["continue-on-error"])).toEqual([]);
-		});
-	});
-
-	it("records the tree once, after every other step of its job", () => {
-		const recording = Object.values(ci.jobs ?? {}).filter((job) =>
-			job.steps?.some((step) => step.run === RECORD),
-		);
-		expect(recording).toHaveLength(1);
-		const [record, upload] = recording[0]?.steps?.slice(-2) ?? [];
-		expect(record).toMatchObject({ id: "tree", if: "github.event_name != 'push'", run: RECORD });
-		expect(upload?.uses).toMatch(/^actions\/upload-artifact@/);
-		expect(upload?.if).toBe("github.event_name != 'push'");
-		expect(upload?.with?.name).toMatch(/steps\.tree\.outputs\.name/);
+	it("names the tree it tested after every other step of the checks job", () => {
+		const [read, name] = ci.jobs?.checks?.steps?.slice(-2) ?? [];
+		expect(read).toMatchObject({ id: "tree", name: "Read the tested tree" });
+		expect(name?.name).toMatch(/^Tested tree \$\{\{ steps\.tree\.outputs\.sha \}\}$/);
 	});
 
 	// A called workflow that asks for more than its caller grants does not start.
 	it("asks for read access only, which the release workflow grants it", () => {
-		expect(ci.permissions).toEqual({
-			actions: "read",
-			contents: "read",
-			"pull-requests": "read",
-		});
+		expect(ci.permissions).toEqual({ contents: "read" });
 		expect(readWorkflow("release.yml").jobs?.ci?.permissions).toEqual(ci.permissions);
 	});
 });
