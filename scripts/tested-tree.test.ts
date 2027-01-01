@@ -91,6 +91,11 @@ describe("decide", () => {
 			/in_progress, not green/,
 		],
 		[
+			"a green run and one queued, with no job yet",
+			{ runs: [RUN, { ...RUN, id: 2, status: "queued", conclusion: null, jobs: 0 }] },
+			/run 2 .* queued, not green/,
+		],
+		[
 			"a green run and a failed one",
 			{ runs: [RUN, { ...RUN, id: 2, conclusion: "failure" }] },
 			/run 2 .* not green/,

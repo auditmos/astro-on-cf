@@ -40,7 +40,7 @@ export type Run = {
 	head_sha: string;
 	status: string | null;
 	conclusion: string | null;
-	/** 0 for a run GitHub parked for approval: it checked nothing. */
+	/** 0 in a completed run means GitHub parked it for approval: it checked nothing. */
 	jobs: number;
 };
 export type Artifact = {
@@ -75,7 +75,9 @@ export function decide(evidence: {
 	artifacts: readonly Artifact[];
 }): Decision {
 	const { tree, pull, artifacts } = evidence;
-	const runs = evidence.runs.filter((run) => run.head_sha === pull.head.sha && run.jobs > 0);
+	const runs = evidence.runs.filter(
+		(run) => run.head_sha === pull.head.sha && (run.jobs > 0 || run.status !== "completed"),
+	);
 	const pr = `#${pull.number}`;
 	if (runs.length === 0) return full(`no CI run checked the last commit of ${pr}`);
 
