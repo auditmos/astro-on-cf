@@ -1,4 +1,4 @@
-# Decision: a merge skips the checks its pull request passed on the same tree, and CI runs in one job
+# Decision: a merge skips the checks its pull request passed on the same tree, and the tests run in a job of their own
 
 **Status:** accepted · **Applies to:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `scripts/tested-tree.ts`, `scripts/init-project.test.ts`, `scripts/biome-plugins.test.ts`
 
@@ -10,7 +10,7 @@ the tests waited for one file whose cases ran one after another.
 ## Decision
 
 **1. A push to main skips the checks when its tree already passed them.**
-A passing pull request run leaves an artifact named `checked-tree-<tree>`, where
+A pull request's run leaves an artifact named `checked-tree-<tree>`, where
 `<tree>` is the git tree it checked out: the merge of the pull request into main, not
 the branch alone. On a push, `scripts/tested-tree.ts find` skips only when all of
 this holds:
@@ -29,26 +29,31 @@ this holds:
   workflow. It counts only when it comes from a run of the pull request that was merged
 - Artifacts expire after 7 days, so an older result is never trusted
 
-**2. The tests run beside the type check, knip and the build, in the same job.** The
-lint finishes first: `src/__fixtures__/floating-promise.test.ts` stages a file under
-`src/` that the lint must reject. The type check, knip and the build stay in sequence,
-because the type check and the build both write `.astro/`.
+**2. The tests have a job of their own.** They take about as long as the lint, the type
+check, knip and the build together, so the two jobs end at about the same time. Both look
+up the tree, so on a merge both skip.
 
 **3. The slow test files start fewer processes and wait for none.** The runner has 4
-vCPUs (2 in a private repository), so once the steps overlap, processor time is the limit.
+vCPUs (2 in a private repository), and vitest uses all but one.
 `scripts/init-project.test.ts` runs its cases concurrently, each in a sandbox of its own.
 `scripts/biome-plugins.test.ts` lints all its probes in one Biome run, not one run each.
 
 ## Alternatives
 
-- **A second job for the tests.** An estimated 7 s faster, since the two halves would not
-  share a processor. But each job repeats about 17 s of setup, and a private project pays
-  for every started minute of each job: two per run instead of one. Worth another look
-  when the tests alone take over a minute
+- **The tests in the background of one job** (`background: true`). Tried and measured: the
+  steps compete for two physical cores, and the job took 38 to 45 s against 42 s before.
+  The lint would also have to finish first, because
+  `src/__fixtures__/floating-promise.test.ts` stages a file under `src/` that it rejects
+- **More test jobs.** Each job repeats about 17 s of setup, more than the tests take
 - **Comparing the merge with the branch's own tree.** The run checks the merge with
   main, which differs from the branch when main is ahead
 - **Dropping the pnpm cache.** Restoring it takes about as long as it saves, so it is
   neither a gain nor a loss worth a change
+
+## Cost
+
+A private project pays for every started minute of each job, so a run of CI costs two
+minutes instead of one, a skipped one included. Public repositories pay nothing.
 
 ## What this does not cover
 

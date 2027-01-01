@@ -35,15 +35,15 @@ No secret or database is needed to run the template as it ships.
 
 ## Checks
 
-CI runs these on every pull request, and all must pass. The tests run beside the checks listed after them:
+CI runs these on every pull request, and all must pass. The tests run in a job of their own:
 
 ```bash
 pnpm peers check    # no unmet peer dependency
 pnpm lint:ci        # Biome
-pnpm test           # Vitest
 pnpm types          # astro check + tsc --noEmit
 pnpm knip           # no unused files, dependencies or exports
 pnpm build          # build of the dev environment
+pnpm test           # Vitest
 ```
 
 The git hooks run part of them for you: `pnpm lint:ci` before a commit, `pnpm types` and `pnpm knip` before a push.

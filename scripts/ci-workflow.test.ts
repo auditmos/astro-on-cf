@@ -20,8 +20,6 @@ import { parse } from "yaml";
 type Step = {
 	id?: string;
 	if?: string;
-	background?: boolean;
-	wait?: string;
 	"continue-on-error"?: boolean;
 	name?: string;
 	run?: string;
@@ -86,8 +84,8 @@ describe("ci workflow", () => {
 		expect(ci.on).toHaveProperty("workflow_call");
 	});
 
-	it("puts every step in the one job the other templates name the same", () => {
-		expect(Object.keys(ci.jobs ?? {})).toEqual(["checks"]);
+	it("runs the tests beside the one job the other templates name the same", () => {
+		expect(Object.keys(ci.jobs ?? {})).toEqual(["checks", "test"]);
 		expect((ci.jobs?.checks as { name?: string } | undefined)?.name).toBe("Checks");
 	});
 
@@ -120,55 +118,44 @@ describe("ci workflow", () => {
 	});
 });
 
-// docs/decisions/ci-speed.md: a merge skips the checks its pull request passed, and
-// the tests run beside the other checks.
-describe("ci workflow shortcuts", () => {
+// docs/decisions/ci-speed.md: a merge skips the checks its pull request passed.
+describe("ci workflow shortcut", () => {
 	const ci = readWorkflow("ci.yml");
-	const all = steps(ci);
-	const indexOf = (run: string): number => all.findIndex((step) => step.run === run);
-	const find = indexOf("node scripts/tested-tree.ts find");
-	const record = indexOf("node scripts/tested-tree.ts record");
-	const test = indexOf("pnpm run test");
-	const wait = all.findIndex((step) => step.wait !== undefined);
+	const FIND = "node scripts/tested-tree.ts find";
+	const RECORD = "node scripts/tested-tree.ts record";
+	const isCheck = (step: Step): boolean => step.if === "steps.tested.outputs.skip != 'true'";
 
-	it("looks for an earlier pass on a push only, and survives a lookup that fails", () => {
-		expect(all[find]).toMatchObject({
-			id: "tested",
-			if: "github.event_name == 'push'",
-			"continue-on-error": true,
+	describe.each(Object.entries(ci.jobs ?? {}))("in the %s job", (_name, job) => {
+		const [checkout, find, ...rest] = job.steps ?? [];
+
+		it("looks for an earlier pass on a push only, and survives a lookup that fails", () => {
+			expect(checkout?.uses).toMatch(/^actions\/checkout@/);
+			expect(find).toMatchObject({
+				id: "tested",
+				if: "github.event_name == 'push'",
+				"continue-on-error": true,
+				run: FIND,
+			});
+		});
+
+		// `!= 'true'` and not `== 'false'`: a lookup that said nothing runs every check.
+		it("skips a check for that reason and no other, and lets none fail quietly", () => {
+			const checks = rest.filter((step) => step.if !== "github.event_name != 'push'");
+			expect(checks.length).toBeGreaterThan(0);
+			expect(checks.filter((step) => !isCheck(step) || step["continue-on-error"])).toEqual([]);
 		});
 	});
 
-	// `!= 'true'` and not `== 'false'`: a lookup that said nothing runs every check.
-	it("skips a check for that reason and no other", () => {
-		expect(find).toBe(1);
-		const checks = all.slice(find + 1, wait);
-		expect(checks.length).toBeGreaterThan(REQUIRED_CHECKS.length);
-		expect(checks.map((step) => step.if)).toEqual(
-			checks.map(() => "steps.tested.outputs.skip != 'true'"),
+	it("records the tree once, after every other step of its job", () => {
+		const recording = Object.values(ci.jobs ?? {}).filter((job) =>
+			job.steps?.some((step) => step.run === RECORD),
 		);
-	});
-
-	it("lets no check but the lookup and the upload fail quietly", () => {
-		const quiet = all.filter((step) => step["continue-on-error"] !== undefined);
-		expect(quiet).toEqual([all[find], all.at(-1)]);
-	});
-
-	// src/__fixtures__/floating-promise.test.ts stages a file under src/ that the
-	// lint must reject, so a lint running at the same time would fail at random.
-	it("starts the tests in the background, after the lint has finished", () => {
-		const background = all.filter((step) => step.background);
-		expect(background).toEqual([all[test]]);
-		expect(test).toBeGreaterThan(indexOf("pnpm run lint:ci"));
-	});
-
-	it("waits for the tests before it records the tree as checked", () => {
-		expect(all[wait]?.wait).toBe(all[test]?.id);
-		expect(wait).toBeGreaterThan(all.findIndex((step) => step.run?.includes("perf:report")));
-		expect(record).toBe(wait + 1);
-		expect(all[record]?.if).toBe("github.event_name != 'push'");
-		expect(all[record + 1]?.with?.name).toMatch(/steps\.tree\.outputs\.name/);
-		expect(all.slice(record)).toHaveLength(2);
+		expect(recording).toHaveLength(1);
+		const [record, upload] = recording[0]?.steps?.slice(-2) ?? [];
+		expect(record).toMatchObject({ id: "tree", if: "github.event_name != 'push'", run: RECORD });
+		expect(upload?.uses).toMatch(/^actions\/upload-artifact@/);
+		expect(upload?.if).toBe("github.event_name != 'push'");
+		expect(upload?.with?.name).toMatch(/steps\.tree\.outputs\.name/);
 	});
 
 	// A called workflow that asks for more than its caller grants does not start.

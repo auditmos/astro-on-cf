@@ -32,6 +32,8 @@ env:
   # and must not fire on an automated push.
   SKIP_SIMPLE_GIT_HOOKS: "1"
 
+# Two jobs of about the same length, by measurement: the tests take as long as all the
+# other checks together. A third would add more setup than it takes away.
 jobs:
   checks:
     name: Checks
@@ -83,14 +85,6 @@ jobs:
         if: steps.tested.outputs.skip != 'true'
         run: pnpm run lint:ci
 
-      # Runs beside the steps below, up to "Wait for the tests". It starts after the
-      # lint on purpose: a test stages a file that must fail the lint under src/.
-      - name: Test
-        id: test
-        if: steps.tested.outputs.skip != 'true'
-        background: true
-        run: pnpm run test
-
       - name: Type check
         if: steps.tested.outputs.skip != 'true'
         run: pnpm run types
@@ -112,12 +106,9 @@ jobs:
         if: steps.tested.outputs.skip != 'true'
         run: pnpm --silent run perf:report >> "$GITHUB_STEP_SUMMARY"
 
-      # Fails when the tests did.
-      - name: Wait for the tests
-        wait: test
-
-      # Left for the push that merges this pull request. Without it that push runs
-      # every check, so a failed upload costs time and nothing else.
+      # Left for the push that merges this pull request, which trusts it only once the
+      # whole run is green, the tests included. Without it that push runs every check,
+      # so a failed upload costs time and nothing else.
       - name: Name the checked tree
         id: tree
         if: github.event_name != 'push'
@@ -132,3 +123,42 @@ jobs:
           path: ${{ steps.tree.outputs.file }}
           overwrite: true
           retention-days: 7
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # As in the job above.
+      - name: Look for this tree in the pull request's checks
+        id: tested
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/tested-tree.ts find
+
+      - name: Setup pnpm
+        if: steps.tested.outputs.skip != 'true'
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        if: steps.tested.outputs.skip != 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.tested.outputs.skip != 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        if: steps.tested.outputs.skip != 'true'
+        run: pnpm run test

@@ -3,8 +3,8 @@
  * for .github/workflows/ci.yml. Why, and what it refuses:
  * docs/decisions/ci-speed.md.
  *
- *   node scripts/tested-tree.ts record    names the tree these checks passed on
- *   node scripts/tested-tree.ts find      outputs skip=true when that was this tree
+ *   node scripts/tested-tree.ts record    names the tree this run checked
+ *   node scripts/tested-tree.ts find      outputs skip=true when a green run checked this one
  *
  * `find` runs before the install, on the runner's own Node: built-ins only, and
  * no import of another script. It never fails the run. Whatever it cannot
@@ -19,7 +19,10 @@ import { pathToFileURL } from "node:url";
 const WORKFLOW = "ci.yml";
 const REQUEST_TIMEOUT_MS = 10_000;
 
-/** The artifact a passing run leaves. A tree hash covers every tracked file. */
+/**
+ * The artifact a run leaves. It is no proof alone: a job writes it, and the run can
+ * still fail in the other one. A tree hash covers every tracked file.
+ */
 export function artifactName(tree: string): string {
 	return `checked-tree-${tree}`;
 }
